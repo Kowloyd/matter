@@ -48,8 +48,12 @@ public:
 
     // parameter id helpers (shared with the editor)
     static juce::String paramId(int engine, const char* name);
-    static const char* engineKey(int engine) { static const char* k[] = {"matter", "organism", "entropy"}; return k[engine]; }
+    static const char* engineKey(int engine) { static const char* k[] = {"matter", "organism", "entropy", "interaction", "morph"}; return k[engine]; }
     static juce::StringArray choicesFor(int engine, const juce::String& name);
+
+    // Global Morph scenes (message thread). Captured values are also saved with the project.
+    void captureScene(int scene) { core.requestCapture(scene); }
+    void clearScene(int scene) { core.requestClear(scene); }
 
     // test / tool access
     MatterSynth& synth() { return core; }
@@ -75,6 +79,11 @@ private:
     std::atomic<float>* pMute[3] {}; std::atomic<float>* pPoly[3] {}; std::atomic<float>* pChan[3] {};
     std::atomic<float>* pMaster = nullptr; std::atomic<float>* pMpe = nullptr; std::atomic<float>* pBend = nullptr;
     std::atomic<float>* pGovernor = nullptr;
+    size_t numEngineParams = 0;                     // bound[0 .. numEngineParams) are morphable engine params
+    // scenes restored from a saved state are handed to the audio thread here (no locks, no allocation there)
+    struct SceneTransfer { float values[GlobalMorph::kScenes][GlobalMorph::kMaxParams] {}; bool valid[GlobalMorph::kScenes] {}; int count = 0; };
+    SceneTransfer pendingScenes;
+    std::atomic<bool> scenesPending {false};
     int lastPoly[3] {-1, -1, -1};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MatterAudioProcessor)

@@ -7,6 +7,8 @@
 #include "../Engines/MatterEngine.h"
 #include "../Engines/OrganismEngine.h"
 #include "../Engines/EntropyEngine.h"
+#include "../Interaction/InteractionMatrix.h"
+#include <atomic>
 #include <vector>
 #include <chrono>
 
@@ -34,8 +36,30 @@ public:
     // CPU monitor
     double lastLoad = 0, peakLoad = 0;
 
+    InteractionMatrix interaction;
+    GlobalMorph morph;
+    static constexpr int kFrame = 64;          // control frame: interaction / morph update period
+
     MatterSynth() {
         slots[0].engine = &matterE; slots[1].engine = &organismE; slots[2].engine = &entropyE;
+        // flattened engine parameter list (morph / host management)
+        auto add = [&](auto& list) { for (int i = 0; i < list.count; ++i) { paramPtr[numParams] = &list.items[i]; discrete[numParams] = list.items[i].discrete; ++numParams; } };
+        add(matterE.params); add(organismE.params); add(entropyE.params);
+    }
+
+    // ---- managed parameters: host writes base values, the synth applies Global Morph ----
+    bool managedParams = false;
+    int engineParamCount() const { return numParams; }
+    const ParamInfo& engineParam(int i) const { return *paramPtr[i]; }
+    void setBase(int i, float v) { if (i >= 0 && i < numParams) base[i] = v; }
+    void requestCapture(int scene) { captureRequest.store(scene); }       // any thread
+    void requestClear(int scene) { clearRequest.store(scene); }
+    bool audioInjected(int engine) const { return injActive[engine]; }
+    // write morph(base) into the engines immediately (prepare / state restore)
+    void applyParamsNow() {
+        if (!managedParams) return;
+        morph.apply(base, morphed, discrete, numParams);
+        for (int i = 0; i < numParams; ++i) *paramPtr[i]->value = morphed[i];
     }
 
     void prepare(float sampleRate, int maxBlock) {
@@ -49,24 +73,42 @@ public:
         limEnv = 1.0f;
         limRelease = std::exp(-1.0f / (0.08f * sampleRate));
         loadEma = 0; governorHold = 0; governorSteps = 0; accUs = 0; accSamples = 0; lastLoad = 0; peakLoad = 0;
+        interaction.prepare(sampleRate / (float) kFrame);
+        framePos = 0;
+        for (int e = 0; e < 3; ++e) { std::fill_n(prevFrame[e], kFrame, 0.0f); std::fill_n(curFrame[e], kFrame, 0.0f); std::fill_n(injFrame[e], kFrame, 0.0f); }
+        if (!managedParams) for (int i = 0; i < numParams; ++i) base[i] = *paramPtr[i]->value;
     }
     void setSeed(uint64_t seed) { for (int i = 0; i < 3; ++i) slots[i].engine->setSeed(seed * 3 + (uint64_t) i); }
-    void reset() { for (auto& s : slots) s.engine->reset(); }
+    void reset() {
+        for (auto& s : slots) { s.engine->reset(); s.engine->io = EngineIO {}; }
+        interaction.reset(); framePos = 0;
+        for (int e = 0; e < 3; ++e) { std::fill_n(prevFrame[e], kFrame, 0.0f); std::fill_n(curFrame[e], kFrame, 0.0f); }
+    }
     void setTransport(double bpm, double ppq, bool playing) { for (auto& s : slots) s.engine->setTransport(bpm, ppq, playing); }
 
     // events must be sorted by sampleOffset; L/R are overwritten.
     void process(float* L, float* R, int n, const MidiEvent* events, int numEvents) {
         const auto t0 = std::chrono::steady_clock::now();
         for (auto& s : slots) { std::fill_n(s.busL.data(), n, 0.0f); std::fill_n(s.busR.data(), n, 0.0f); }
+        if (const int c = captureRequest.exchange(-1); c >= 0) morph.capture(c, base, numParams);
+        if (const int c = clearRequest.exchange(-1); c >= 0) morph.clear(c);
         int pos = 0, e = 0;
         while (pos < n) {
+            if (framePos == 0) beginFrame();
             while (e < numEvents && events[e].sampleOffset <= pos) { dispatch(events[e]); ++e; }
-            const int next = (e < numEvents) ? std::min(n, std::max(events[e].sampleOffset, pos + 1)) : n;
-            for (auto& s : slots) {
+            int next = std::min(n, pos + (kFrame - framePos));
+            if (e < numEvents) next = std::min(next, std::max(events[e].sampleOffset, pos + 1));
+            const int len = next - pos;
+            for (int k = 0; k < 3; ++k) {
+                auto& s = slots[k];
                 const bool audible = s.enabled || s.gain.cur > 1e-5f;  // disabled engine fades out, then stops
-                if (audible) s.engine->process(s.busL.data() + pos, s.busR.data() + pos, next - pos);
+                s.engine->io.audioIn = injActive[k] ? injFrame[k] + framePos : nullptr;
+                if (audible) s.engine->process(s.busL.data() + pos, s.busR.data() + pos, len);
+                s.engine->io.audioIn = nullptr;
+                for (int i = 0; i < len; ++i) curFrame[k][framePos + i] = 0.5f * (s.busL[pos + i] + s.busR[pos + i]);
             }
-            pos = next;
+            framePos += len; pos = next;
+            if (framePos >= kFrame) endFrame();
         }
         while (e < numEvents) dispatch(events[e++]);
         // mix + per-engine gain/pan
@@ -126,6 +168,52 @@ public:
 
 private:
     float sr = 48000, limEnv = 1.0f, limRelease = 0.9999f;
+    // ---- control frames ---------------------------------------------------------------
+    std::array<ParamInfo*, GlobalMorph::kMaxParams> paramPtr {};
+    bool discrete[GlobalMorph::kMaxParams] {};
+    float base[GlobalMorph::kMaxParams] {}, morphed[GlobalMorph::kMaxParams] {};
+    int numParams = 0;
+    std::atomic<int> captureRequest {-1}, clearRequest {-1};
+    float prevFrame[3][kFrame] {}, curFrame[3][kFrame] {}, injFrame[3][kFrame] {};
+    bool injActive[3] {};
+    int framePos = 0;
+
+    void beginFrame() {
+        // Global Morph over the host's base values
+        if (managedParams) {
+            morph.apply(base, morphed, discrete, numParams);
+            for (int i = 0; i < numParams; ++i) *paramPtr[i]->value = morphed[i];
+        }
+        float srcOut[3], modIn[3][3] {};
+        int evIn[3], trig[3] {};
+        float strIn[3], strOut[3] {};
+        for (int k = 0; k < 3; ++k) {
+            auto& io = slots[k].engine->io;
+            srcOut[k] = io.modOut; evIn[k] = io.eventsOut; strIn[k] = io.eventStrength;
+            io.eventsOut = 0; io.eventStrength = 0;
+        }
+        interaction.modulate(srcOut, modIn);
+        interaction.routeEvents(evIn, strIn, trig, strOut);
+        for (int k = 0; k < 3; ++k) {
+            auto& io = slots[k].engine->io;
+            for (int d = 0; d < 3; ++d) io.mod[d] = clampf(modIn[k][d], -1.0f, 1.0f);
+            if (trig[k] > 0) { io.triggers = std::min(8, io.triggers + trig[k]); io.triggerStrength = strOut[k]; }
+        }
+        const float* prev[3] = {prevFrame[0], prevFrame[1], prevFrame[2]};
+        float* inj[3] = {injFrame[0], injFrame[1], injFrame[2]};
+        interaction.routeAudio(prev, inj, kFrame, injActive);
+    }
+    void endFrame() {
+        float pk[3];
+        for (int k = 0; k < 3; ++k) {
+            float m = 0; bool finite = true;
+            for (int i = 0; i < kFrame; ++i) { const float v = curFrame[k][i]; finite &= std::isfinite(v); m = std::max(m, std::fabs(v)); prevFrame[k][i] = finite ? v : 0.0f; }
+            pk[k] = finite ? m : 1e9f;
+        }
+        interaction.monitor(pk);
+        framePos = 0;
+    }
+
     long governorHold = 0;   // samples
     double accUs = 0; long accSamples = 0;
     void governCpu(int n) {

@@ -174,6 +174,223 @@ void MasterColumn::paint(juce::Graphics& g) {
 }
 void MasterColumn::update(const VisualState& s) { vu.setLevel(s.masterPeak[0]); cpu.setValue(s.cpu); }
 
+
+// ------------------------------------------------------------------------------------ INTERACTION page
+static const char* engineShort(int e) { static const char* n[] = {"MATTER", "ORGANISM", "ENTROPY"}; return n[e]; }
+static juce::Colour engineColour(int e) { return e == 0 ? col::amber : e == 1 ? col::terracotta : col::petrolGlow; }
+static juce::String rid(int r, const char* what) { return MatterAudioProcessor::paramId(3, (juce::String(routeName(r)) + " " + what).toRawUTF8()); }
+
+static void drawPlate(juce::Graphics& g, juce::Rectangle<float> r) {
+    g.setColour(juce::Colours::black.withAlpha(0.4f)); g.fillRoundedRectangle(r.translated(0, 1.5f), 4.0f);
+    juce::ColourGradient plate(col::anthraciteHi, r.getX(), r.getY(), col::anthracite, r.getX(), r.getBottom(), false);
+    g.setGradientFill(plate); g.fillRoundedRectangle(r, 4.0f);
+    g.setColour(col::panelLine); g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
+}
+static void drawRouteTitle(juce::Graphics& g, juce::Rectangle<float> r, int route, float size) {
+    const int s = kRouteSrc[route], d = kRouteDst[route];
+    g.setFont(font(size));
+    const float ws = juce::GlyphArrangement::getStringWidth(font(size), engineShort(s));
+    g.setColour(engineColour(s)); g.drawText(engineShort(s), r, juce::Justification::centredLeft);
+    const float ax = r.getX() + ws + 6, ay = r.getCentreY();
+    juce::Path arrow; arrow.startNewSubPath(ax, ay); arrow.lineTo(ax + 14, ay);
+    g.setColour(col::silkDim); g.strokePath(arrow, juce::PathStrokeType(1.4f));
+    juce::Path head; head.addTriangle(ax + 14, ay - 3.5f, ax + 14, ay + 3.5f, ax + 19, ay); g.fillPath(head);
+    g.setColour(engineColour(d)); g.drawText(engineShort(d), r.withTrimmedLeft(ws + 28), juce::Justification::centredLeft);
+}
+
+ModRouteCard::ModRouteCard(MatterAudioProcessor& p, int r) : route(r) {
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, "mod.on"), "ON", false)));
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, "mod.amount"), "AMOUNT", true)));
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, "mod.smoothing"), "SMOOTH", true)));
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, "mod.polarity"), "POLARITY", false)));
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, "mod.response"), "RESPONSE", false)));
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, "mod.dest"), "DEST", false)));
+}
+void ModRouteCard::resized() {
+    auto r = getLocalBounds().reduced(8, 6);
+    auto head = r.removeFromTop(24);
+    controls[0]->setBounds(head.removeFromRight(64));
+    r.removeFromBottom(16);
+    const int w = r.getWidth() / 5;
+    for (int i = 1; i < 6; ++i) controls[i]->setBounds(r.getX() + (i - 1) * w, r.getY(), w, r.getHeight());
+}
+void ModRouteCard::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    drawPlate(g, r);
+    drawRouteTitle(g, r.reduced(10, 6).withHeight(24), route, 11.0f);
+    // bipolar meter of the modulation actually delivered
+    auto m = r.reduced(12, 0).withTrimmedTop(r.getHeight() - 14).withHeight(6);
+    g.setColour(juce::Colour(0xff0a0c0d)); g.fillRoundedRectangle(m, 2.0f);
+    const float c = m.getCentreX(), w = m.getWidth() * 0.5f * juce::jlimit(-1.0f, 1.0f, value);
+    g.setColour(engineColour(kRouteDst[route]).withAlpha(0.9f));
+    g.fillRect(juce::Rectangle<float>(std::min(c, c + w), m.getY() + 1, std::abs(w), m.getHeight() - 2));
+    g.setColour(col::silkDim); g.drawVerticalLine((int) c, m.getY() - 1, m.getBottom() + 1);
+}
+void ModRouteCard::update(const VisualState& s) { if (std::abs(s.routeMod[route] - value) > 1e-4f) { value = s.routeMod[route]; repaint(); } }
+
+SmallRouteCard::SmallRouteCard(MatterAudioProcessor& p, int r, bool a) : route(r), audio(a) {
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, a ? "audio.on" : "event.on"), "ON", false)));
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, rid(r, a ? "audio.gain" : "event.amount"), a ? "GAIN" : "PROBABILITY", true)));
+}
+void SmallRouteCard::resized() {
+    auto r = getLocalBounds().reduced(6, 4);
+    r.removeFromTop(20);
+    controls[0]->setBounds(r.removeFromLeft(r.getWidth() / 2).withSizeKeepingCentre(r.getWidth() / 2 + 6, 30));
+    controls[1]->setBounds(r);
+}
+void SmallRouteCard::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    drawPlate(g, r);
+    drawRouteTitle(g, r.reduced(8, 4).withHeight(18), route, 8.5f);
+    // indicator lamp
+    const juce::Point<float> c {r.getRight() - 12.0f, r.getY() + 13.0f};
+    juce::Colour lc = col::amberDim;
+    if (!audio && lamp > 0.05f) lc = col::amber.withAlpha(0.4f + 0.6f * lamp);
+    if (audio && safety >= 0) lc = safety > 0.95f ? col::petrolGlow : col::terracotta;
+    if ((!audio && lamp > 0.05f) || (audio && safety >= 0)) { g.setColour(lc.withAlpha(0.25f)); g.fillEllipse(c.x - 8, c.y - 8, 16, 16); }
+    g.setColour(lc); g.fillEllipse(c.x - 4, c.y - 4, 8, 8);
+}
+void SmallRouteCard::update(const VisualState& s) {
+    if (audio) { if (s.audioSafety[route] != safety) { safety = s.audioSafety[route]; repaint(); } return; }
+    const uint64_t n = s.routeEvents[route];
+    if (!first && n != lastCount) lamp = 1.0f; else lamp *= 0.8f;
+    first = false; lastCount = n; repaint();
+}
+
+MorphPanel::MorphPanel(MatterAudioProcessor& p) : proc(p) {
+    for (int k = 0; k < 4; ++k) {
+        capture[k].setButtonText(juce::String::charToString((juce::juce_wchar) ('A' + k)));
+        capture[k].setTooltip("Capture the current engine settings as scene " + capture[k].getButtonText());
+        capture[k].onClick = [this, k] { proc.captureScene(k); };
+        clear[k].setButtonText("CLR");
+        clear[k].onClick = [this, k] { proc.clearScene(k); };
+        addAndMakeVisible(capture[k]); addAndMakeVisible(clear[k]);
+    }
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, MatterAudioProcessor::paramId(4, "morph.position"), "POSITION", true)));
+    addAndMakeVisible(controls.add(new ParamControl(p.apvts, MatterAudioProcessor::paramId(4, "morph.amount"), "AMOUNT", true)));
+}
+void MorphPanel::resized() {
+    auto r = getLocalBounds().reduced(14, 10);
+    r.removeFromTop(26);
+    auto scenesArea = r.removeFromLeft(300);
+    for (int k = 0; k < 4; ++k) {
+        auto cell = scenesArea.withWidth(70).translated(k * 76, 0);
+        capture[k].setBounds(cell.withHeight(44).reduced(6, 0));
+        clear[k].setBounds(cell.withTrimmedTop(64).withHeight(20).reduced(14, 0));
+    }
+    auto knobs = r.removeFromRight(180);
+    controls[0]->setBounds(knobs.removeFromLeft(90).withSizeKeepingCentre(90, 96));
+    controls[1]->setBounds(knobs.withSizeKeepingCentre(90, 96));
+}
+void MorphPanel::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    drawPlate(g, r);
+    g.setColour(col::silk); g.setFont(font(13.0f)); g.drawText("GLOBAL MORPH", r.reduced(14, 8).withHeight(20), juce::Justification::topLeft);
+    g.setColour(col::silkDim); g.setFont(font(8.5f));
+    g.drawText("CAPTURE SCENES  /  MORPH THROUGH STORED SCENES (ALL THREE ENGINES)", r.reduced(14, 8).withHeight(20).withTrimmedLeft(130), juce::Justification::centredLeft);
+    // scene lamps
+    for (int k = 0; k < 4; ++k) {
+        const auto b = capture[k].getBounds().toFloat();
+        const juce::Point<float> c {b.getCentreX(), b.getBottom() + 9.0f};
+        g.setColour(valid[k] ? col::amber : col::amberDim); g.fillEllipse(c.x - 4, c.y - 4, 8, 8);
+    }
+    // morph track: scenes as stations, needle at the current position
+    auto track = r.reduced(14, 0).withTrimmedLeft(310).withTrimmedRight(190).withTrimmedTop(48).withHeight(70);
+    drawWindow(g, track, juce::Colour(0xff15191a));
+    auto line = track.reduced(24, 0).withHeight(2).withY(track.getCentreY());
+    g.setColour(col::silkDim.withAlpha(0.6f)); g.fillRect(line);
+    int stations[4], m = 0; for (int k = 0; k < 4; ++k) if (valid[k]) stations[m++] = k;
+    for (int i = 0; i < m; ++i) {
+        const float x = line.getX() + (m == 1 ? 0.5f : (float) i / (float) (m - 1)) * line.getWidth();
+        g.setColour(col::amber); g.fillEllipse(x - 5, line.getCentreY() - 5, 10, 10);
+        g.setColour(col::silk); g.setFont(font(10.0f));
+        g.drawText(juce::String::charToString((juce::juce_wchar) ('A' + stations[i])), juce::Rectangle<float>(x - 10, track.getY() + 6, 20, 14), juce::Justification::centred);
+    }
+    if (m == 0) { g.setColour(col::silkDim); g.setFont(font(9.0f)); g.drawText("NO SCENES CAPTURED", track, juce::Justification::centred); }
+    else {
+        const float x = line.getX() + juce::jlimit(0.0f, 1.0f, position / 3.0f) * line.getWidth();
+        g.setColour(col::petrolGlow.withAlpha(0.35f + 0.65f * amount)); g.fillRect(x - 1.5f, track.getY() + 22, 3.0f, track.getHeight() - 30);
+        g.setColour(col::silkDim); g.setFont(font(8.5f));
+        g.drawText("AMOUNT " + juce::String((int) std::round(amount * 100)) + " %", track.reduced(8, 4), juce::Justification::bottomRight);
+    }
+}
+void MorphPanel::update(const VisualState& s) {
+    bool changed = std::abs(s.morphPosition - position) > 1e-4f || std::abs(s.morphAmount - amount) > 1e-4f;
+    for (int k = 0; k < 4; ++k) { changed |= valid[k] != s.sceneValid[k]; valid[k] = s.sceneValid[k]; }
+    position = s.morphPosition; amount = s.morphAmount;
+    if (changed) repaint();
+}
+
+InteractionPage::InteractionPage(MatterAudioProcessor& p) {
+    for (int r = 0; r < kNumRoutes; ++r) {
+        addAndMakeVisible(mods.add(new ModRouteCard(p, r)));
+        addAndMakeVisible(events.add(new SmallRouteCard(p, r, false)));
+        addAndMakeVisible(audios.add(new SmallRouteCard(p, r, true)));
+    }
+    morph = std::make_unique<MorphPanel>(p); addAndMakeVisible(*morph);
+}
+void InteractionPage::resized() {
+    auto r = getLocalBounds();
+    r.removeFromTop(30 + 18);
+    const int gap = 8, cw = (r.getWidth() - 2 * gap) / 3;
+    for (int i = 0; i < kNumRoutes; ++i) mods[i]->setBounds(r.getX() + (i % 3) * (cw + gap), r.getY() + (i / 3) * 140, cw, 132);
+    r.removeFromTop(280 + 18);
+    const int sw = (r.getWidth() - 5 * 6) / 6;
+    for (int i = 0; i < kNumRoutes; ++i) events[i]->setBounds(r.getX() + i * (sw + 6), r.getY(), sw, 92);
+    r.removeFromTop(100 + 18);
+    for (int i = 0; i < kNumRoutes; ++i) audios[i]->setBounds(r.getX() + i * (sw + 6), r.getY(), sw, 92);
+    r.removeFromTop(100 + 6);
+    morph->setBounds(r);
+}
+void InteractionPage::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(col::silk); g.setFont(font(17.0f)); g.drawText("INTERACTION MATRIX", r.withHeight(28), juce::Justification::centredLeft);
+    // live modulation outputs of the three engines
+    for (int e = 0; e < 3; ++e) {
+        auto m = juce::Rectangle<float>(r.getRight() - 3 * 150.0f + e * 150.0f, 6.0f, 140.0f, 16.0f);
+        g.setColour(col::silkDim); g.setFont(font(8.5f)); g.drawText(juce::String(engineShort(e)) + " OUT", m.withWidth(70), juce::Justification::centredLeft);
+        auto bar = m.withTrimmedLeft(72).reduced(0, 4);
+        g.setColour(juce::Colour(0xff0a0c0d)); g.fillRect(bar);
+        g.setColour(engineColour(e)); g.fillRect(bar.withWidth(bar.getWidth() * juce::jlimit(0.0f, 1.0f, modOut[e])));
+    }
+    auto label = [&](const juce::String& t, float y, const juce::String& sub) {
+        g.setColour(col::silk); g.setFont(font(10.0f)); g.drawText(t, juce::Rectangle<float>(0, y, 300, 14), juce::Justification::centredLeft);
+        g.setColour(col::silkDim); g.setFont(font(8.5f)); g.drawText(sub, juce::Rectangle<float>(160, y, r.getWidth() - 160, 14), juce::Justification::centredLeft);
+    };
+    label("MODULATION ROUTING", 32, "SOURCE OUTPUT  ->  DESTINATION INPUT  /  MATTER: RESONANT ENERGY  ORGANISM: EVENT PULSES  ENTROPY: LORENZ x");
+    label("EVENT ROUTING", 32 + 18 + 280, "MATTER: STRIKE  /  ORGANISM: EVENT  /  ENTROPY: ATTRACTOR KICK   (LOOPS FADE OUT AFTER 6 HOPS)");
+    label("AUDIO ROUTING", 32 + 18 + 280 + 118, "64-SAMPLE CAUSAL DELAY, GAIN LIMIT AND STABILITY MONITOR  /  TERRACOTTA LAMP = PROTECTION ACTIVE");
+}
+void InteractionPage::update(const VisualState& s) {
+    for (auto* m : mods) m->update(s);
+    for (auto* e : events) e->update(s);
+    for (auto* a : audios) a->update(s);
+    morph->update(s);
+    for (int e = 0; e < 3; ++e) modOut[e] = s.modOut[e];
+    repaint(getLocalBounds().withHeight(28));
+}
+
+void PageTabs::paint(juce::Graphics& g) {
+    static const char* names[kTabs] = {"ENGINES", "INTERACTION"};
+    const float w = (float) getWidth() / kTabs;
+    for (int i = 0; i < kTabs; ++i) {
+        auto r = juce::Rectangle<float>(i * w, 0, w, (float) getHeight()).reduced(3, 2);
+        juce::ColourGradient pg(juce::Colour(0xff9fa3a4), r.getX(), r.getY(), juce::Colour(0xff6f7375), r.getX(), r.getBottom(), false);
+        g.setGradientFill(pg); g.fillRoundedRectangle(r, 3.0f);
+        g.setColour(juce::Colour(0xff3c4042)); g.drawRoundedRectangle(r, 3.0f, 1.0f);
+        const bool on = i == current;
+        const juce::Point<float> lc {r.getX() + 12, r.getCentreY()};
+        if (on) { g.setColour(col::amber.withAlpha(0.3f)); g.fillEllipse(lc.x - 7, lc.y - 7, 14, 14); }
+        g.setColour(on ? col::amber : col::amberDim); g.fillEllipse(lc.x - 3.5f, lc.y - 3.5f, 7, 7);
+        g.setColour(on ? juce::Colour(0xff1c1e1f) : juce::Colour(0xff34383a)); g.setFont(font(10.5f));
+        g.drawText(names[i], r.withTrimmedLeft(22), juce::Justification::centredLeft);
+    }
+}
+void PageTabs::mouseDown(const juce::MouseEvent& e) {
+    const int i = juce::jlimit(0, kTabs - 1, (int) (e.position.x / ((float) getWidth() / kTabs)));
+    if (onSelect) onSelect(i);
+}
+
 // ------------------------------------------------------------------------------------ Editor
 static juce::Image makeTexture(int w, int h) {   // fine powder-coat grain, generated once
     juce::Image img(juce::Image::RGB, w, h, false);
@@ -230,10 +447,16 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     for (int e = 0; e < 3; ++e) { columns[e] = std::make_unique<EngineColumn>(p, e); content.addAndMakeVisible(*columns[e]); }
     master = std::make_unique<MasterColumn>(p, [this](float z) { setSize((int) (kW * z), (int) (kH * z)); });
     content.addAndMakeVisible(*master);
+    interactionPage = std::make_unique<InteractionPage>(p);
+    content.addChildComponent(*interactionPage);
+    content.addAndMakeVisible(tabs);
+    tabs.setBounds(440, 14, 280, 30);
+    tabs.onSelect = [this](int i) { showPage(i); };
     content.setBounds(0, 0, kW, kH);
     const int colW = 340, gap = 8, top = 68, h = kH - top - 10;
     for (int e = 0; e < 3; ++e) columns[e]->setBounds(10 + e * (colW + gap), top, colW, h);
     master->setBounds(10 + 3 * (colW + gap), top, kW - 10 - (10 + 3 * (colW + gap)), h);
+    interactionPage->setBounds(14, top, 3 * colW + 2 * gap - 8, h);
     setResizable(true, true);
     setResizeLimits(kW / 2, kH / 2, kW * 3 / 2, kH * 3 / 2);
     getConstrainer()->setFixedAspectRatio((double) kW / kH);
@@ -246,9 +469,15 @@ void MatterAudioProcessorEditor::paint(juce::Graphics& g) { g.fillAll(col::anthr
 void MatterAudioProcessorEditor::resized() {
     content.setTransform(juce::AffineTransform::scale((float) getWidth() / (float) kW));
 }
+void MatterAudioProcessorEditor::showPage(int page) {
+    tabs.current = page; tabs.repaint();
+    for (auto& c : columns) c->setVisible(page == 0);
+    interactionPage->setVisible(page == 1);
+}
 void MatterAudioProcessorEditor::timerCallback() {
     if (!proc.visual.read(state)) return;
-    for (auto& c : columns) c->update(state);
+    if (tabs.current == 0) for (auto& c : columns) c->update(state);
+    else interactionPage->update(state);
     master->update(state);
 }
 

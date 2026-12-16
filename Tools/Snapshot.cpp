@@ -33,11 +33,52 @@ public:
             proc.processBlock(buf, midi);
             editor->refreshNow();
         }
-        auto img = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
-        juce::FileOutputStream os(out); os.setPosition(0); os.truncate();
-        juce::PNGImageFormat().writeImageToStream(img, os);
-        os.flush();
-        std::printf("wrote %s (%dx%d)\n", out.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+        auto save = [&](const juce::File& f) {
+            auto img = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
+            juce::FileOutputStream os(f); os.setPosition(0); os.truncate();
+            juce::PNGImageFormat().writeImageToStream(img, os); os.flush();
+            std::printf("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+        };
+        save(out);
+
+        // INTERACTION page: a few live routes and two captured scenes
+        auto set = [&](const juce::String& id, float v) { if (auto* p = proc.apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(v)); };
+        set("interaction_o_m_mod_on", 1); set("interaction_o_m_mod_amount", 0.8f); set("interaction_o_m_mod_polarity", 2);
+        set("interaction_e_o_mod_on", 1); set("interaction_e_o_mod_amount", 0.6f);
+        set("interaction_m_e_mod_on", 1); set("interaction_m_e_mod_dest", 2);
+        set("interaction_o_m_event_on", 1); set("interaction_e_o_event_on", 1); set("interaction_e_o_event_amount", 0.5f);
+        set("interaction_m_e_audio_on", 1); set("interaction_m_e_audio_gain", 0.5f);
+        set("organism_mode_0_gen_1_play", 0);
+        proc.captureScene(0);
+        for (int b = 0; b < 4; ++b) { juce::MidiBuffer m; proc.processBlock(buf, m); }
+        set("matter_material_a", 1); set("entropy_chaos", 0.95f);
+        proc.captureScene(2);
+        set("morph_morph_amount", 0.7f); set("morph_morph_position", 1.3f);
+        editor->showPage(1);
+        for (int b = 0; b < 120; ++b) {
+            juce::MidiBuffer midi;
+            if (b == 0) for (int n : {45, 52, 57}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 100), 0);
+            proc.processBlock(buf, midi);
+            editor->refreshNow();
+        }
+        save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_interaction.png"));
+
+        // processor-level check: morph scenes are saved with the project and restored into a new instance
+        juce::MemoryBlock st; proc.getStateInformation(st);
+        matter::MatterAudioProcessor other;
+        other.setPlayConfigDetails(0, 2, 48000.0, 512);
+        other.setStateInformation(st.getData(), (int) st.getSize());
+        other.prepareToPlay(48000.0, 512);
+        { juce::MidiBuffer m; other.processBlock(buf, m); }
+        bool same = true; int scenes = 0;
+        for (int k = 0; k < matter::GlobalMorph::kScenes; ++k) {
+            const bool a = proc.synth().morph.hasScene(k), b = other.synth().morph.hasScene(k);
+            same &= a == b; scenes += a ? 1 : 0;
+            if (a && b) for (int i = 0; i < proc.synth().engineParamCount(); ++i)
+                same &= std::abs(proc.synth().morph.sceneValues(k)[i] - other.synth().morph.sceneValues(k)[i]) < 1e-6f;
+        }
+        std::printf("%s  morph scenes saved/restored with the project (%d scenes, all values equal: %s)\n",
+                    same && scenes == 2 ? "PASS" : "FAIL", scenes, same ? "yes" : "no");
         ed.reset();
         quit();
     }

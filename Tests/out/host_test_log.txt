@@ -1,26 +1,26 @@
 PASS  VST3 scan finds one plug-in                  MATTER / Instrument|Synth / instrument
 PASS  instantiate                                  MATTER
 PASS  MIDI in, stereo out                          2 outputs
-PASS  parameters exposed to host                   2156
+PASS  parameters exposed to host                   2218
 PASS  has editor                                   
-PASS  44.1 kHz, block 512                          RMS 0.2029
-PASS  44.1 kHz, random blocks 1..2048              RMS 0.1945
+PASS  44.1 kHz, block 512                          RMS 0.1990
+PASS  44.1 kHz, random blocks 1..2048              RMS 0.2020
 PASS  48.0 kHz, block 512                          RMS 0.2018
-PASS  48.0 kHz, random blocks 1..2048              RMS 0.2028
-PASS  88.2 kHz, block 512                          RMS 0.2037
-PASS  88.2 kHz, random blocks 1..2048              RMS 0.1984
+PASS  48.0 kHz, random blocks 1..2048              RMS 0.2054
+PASS  88.2 kHz, block 512                          RMS 0.2029
+PASS  88.2 kHz, random blocks 1..2048              RMS 0.1988
 PASS  96.0 kHz, block 512                          RMS 0.1991
-PASS  96.0 kHz, random blocks 1..2048              RMS 0.2043
-PASS  176.4 kHz, block 512                         RMS 0.1995
-PASS  176.4 kHz, random blocks 1..2048             RMS 0.2003
+PASS  96.0 kHz, random blocks 1..2048              RMS 0.2060
+PASS  176.4 kHz, block 512                         RMS 0.1998
+PASS  176.4 kHz, random blocks 1..2048             RMS 0.2001
 PASS  192.0 kHz, block 512                         RMS 0.1984
-PASS  192.0 kHz, random blocks 1..2048             RMS 0.2008
+PASS  192.0 kHz, random blocks 1..2048             RMS 0.2020
 PASS  engine ON parameters found                   
 PASS  all engines OFF -> silent                    RMS 0
 PASS  MATTER alone produces sound                  RMS 0.1686
 PASS  ORGANISM alone produces sound                RMS 0.0111
 PASS  ENTROPY alone produces sound                 RMS 0.1004
-PASS  state restore: all parameters equal          5071 bytes of state
+PASS  state restore: all parameters equal          9585 bytes of state
 PASS  restored instance renders identically        1.5 s, sample by sample; first diff at 72000, max 0.000000
 PASS  silence after release (no hanging notes)     RMS in last second 0.0000000 (ORGANISM generative mode off)
 PASS  editor opens at 1200 x 850                   1200 x 850

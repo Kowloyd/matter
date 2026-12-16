@@ -29,6 +29,18 @@ juce::StringArray MatterAudioProcessor::choicesFor(int engine, const juce::Strin
         if (n == "mono") return {"POLY", "MONO"};
         if (n == "sharedChaos") return {"PER VOICE", "SHARED"};
     }
+    if (engine == 3) {
+        if (n.endsWith("mod.polarity")) return {"+", "-", "+/-"};
+        if (n.endsWith("mod.response")) return {"LINEAR", "EXP", "LOG", "STEP"};
+        if (n.endsWith("mod.dest")) {
+            for (int r = 0; r < kNumRoutes; ++r)
+                if (n.startsWith(routeName(r))) {
+                    static const char* d[3][3] = {{"MORPH", "DEFORM", "DAMPING"}, {"DENSITY", "ENERGY", "MUTATION"}, {"CHAOS", "FRACTAL", "FEEDBACK"}};
+                    const int dst = kRouteDst[r];
+                    return {d[dst][0], d[dst][1], d[dst][2]};
+                }
+        }
+    }
     return {};
 }
 
@@ -45,6 +57,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout MatterAudioProcessor::create
             const auto choices = choicesFor(e, p.name);
             if (choices.size() > 0)
                 group->addChild(std::make_unique<AudioParameterChoice>(ParameterID {id, 1}, label, choices, (int) p.defV));
+            else if (p.discrete && p.minV == 0.0f && p.maxV == 1.0f && String(p.name).endsWith(".on"))
+                group->addChild(std::make_unique<AudioParameterBool>(ParameterID {id, 1}, label, p.defV >= 0.5f));
             else if (p.discrete)
                 group->addChild(std::make_unique<AudioParameterInt>(ParameterID {id, 1}, label, (int) p.minV, (int) p.maxV, (int) p.defV));
             else
@@ -55,6 +69,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout MatterAudioProcessor::create
     addList(0, engines->matterE.params.items.data(), engines->matterE.params.count);
     addList(1, engines->organismE.params.items.data(), engines->organismE.params.count);
     addList(2, engines->entropyE.params.items.data(), engines->entropyE.params.count);
+    addList(3, engines->interaction.params.items.data(), engines->interaction.params.count);
+    addList(4, engines->morph.params.items.data(), engines->morph.params.count);
 
     auto out = std::make_unique<AudioProcessorParameterGroup>("output", "OUTPUT", "|");
     for (int e = 0; e < 3; ++e) {
@@ -97,6 +113,10 @@ void MatterAudioProcessor::bindParameters() {
     bind(0, core.matterE.params.items.data(), core.matterE.params.count);
     bind(1, core.organismE.params.items.data(), core.organismE.params.count);
     bind(2, core.entropyE.params.items.data(), core.entropyE.params.count);
+    numEngineParams = bound.size();
+    bind(3, core.interaction.params.items.data(), core.interaction.params.count);
+    bind(4, core.morph.params.items.data(), core.morph.params.count);
+    core.managedParams = true;     // engine parameters go through Global Morph
     for (int e = 0; e < 3; ++e) {
         const juce::String k = engineKey(e);
         pOn[e] = apvts.getRawParameterValue(k + "_on");      pVol[e] = apvts.getRawParameterValue(k + "_volume");
@@ -117,6 +137,7 @@ void MatterAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // engines must see the current (restored) parameter values before they reset their smoothers
     for (auto& b : bound) b.smoothed = b.source->load();
     pushParameters(0);
+    core.applyParamsNow();
     core.prepare((float) sampleRate, kChunk);         // the processor feeds the core in chunks of <= kChunk
     core.setSeed(0x4D415454ull);                      // deterministic; user seeds arrive with Global Mathematics
     core.reset();
@@ -131,10 +152,12 @@ void MatterAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 // (one-pole, ~15 ms) so automation and knob moves cannot step DSP coefficients abruptly.
 void MatterAudioProcessor::pushParameters(int numSamples) {
     const float a = numSamples > 0 ? 1.0f - std::exp(-(float) numSamples / (0.015f * (float) sr)) : 1.0f;
-    for (auto& b : bound) {
+    for (size_t i = 0; i < bound.size(); ++i) {
+        auto& b = bound[i];
         const float v = b.source->load();
         if (b.discrete) b.smoothed = v; else b.smoothed += a * (v - b.smoothed);
-        *b.target = b.smoothed;
+        if (i < numEngineParams) core.setBase((int) i, b.smoothed);   // morph is applied by the core per control frame
+        else *b.target = b.smoothed;
     }
     for (int e = 0; e < 3; ++e) {
         const bool on = pOn[e]->load() >= 0.5f;
@@ -176,6 +199,12 @@ void MatterAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             const double bpm = pos->getBpm().orFallback(120.0);
             const double ppq = pos->getPpqPosition().orFallback(0.0);
             core.setTransport(bpm, ppq, pos->getIsPlaying());
+        }
+    }
+    if (scenesPending.exchange(false)) {
+        for (int k = 0; k < GlobalMorph::kScenes; ++k) {
+            if (pendingScenes.valid[k]) core.morph.capture(k, pendingScenes.values[k], pendingScenes.count);
+            else core.morph.clear(k);
         }
     }
     float* L = buffer.getWritePointer(0);
@@ -226,18 +255,59 @@ void MatterAudioProcessor::publishVisualState() {
         s.scopeX[i] = core.entropyE.scopeX[k]; s.scopeZ[i] = core.entropyE.scopeZ[k];
     }
     s.masterPeak[0] = s.masterPeak[1] = outPeak;
+    for (int e = 0; e < 3; ++e) s.modOut[e] = core.slots[e].engine->io.modOut;
+    for (int r = 0; r < kNumRoutes; ++r) {
+        s.routeMod[r] = core.interaction.lastModValue[r];
+        s.routeEvents[r] = core.interaction.eventsRouted[r];
+        s.audioSafety[r] = core.interaction.audio[r].on >= 0.5f ? core.interaction.audio[r].safety : -1.0f;
+    }
+    for (int k = 0; k < GlobalMorph::kScenes; ++k) s.sceneValid[k] = core.morph.hasScene(k);
+    s.morphPosition = core.morph.position; s.morphAmount = core.morph.amount;
     visual.publish(s);
 }
 
 void MatterAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
-    state.setProperty("formatVersion", 1, nullptr);
+    state.setProperty("formatVersion", 2, nullptr);
+    // Global Morph scenes: stored by parameter id so they survive future parameter additions
+    juce::ValueTree scenes("MorphScenes");
+    for (int k = 0; k < GlobalMorph::kScenes; ++k) {
+        if (!core.morph.hasScene(k)) continue;
+        juce::ValueTree sc("Scene"); sc.setProperty("index", k, nullptr);
+        const float* v = core.morph.sceneValues(k);
+        for (int i = 0; i < core.engineParamCount(); ++i) {
+            const int e = i < core.matterE.params.count ? 0 : i < core.matterE.params.count + core.organismE.params.count ? 1 : 2;
+            sc.setProperty(paramId(e, core.engineParam(i).name), v[i], nullptr);
+        }
+        scenes.appendChild(sc, nullptr);
+    }
+    state.removeChild(state.getChildWithName("MorphScenes"), nullptr);
+    state.appendChild(scenes, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void MatterAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (xml->hasTagName(apvts.state.getType())) {
+            auto tree = juce::ValueTree::fromXml(*xml);
+            auto scenes = tree.getChildWithName("MorphScenes");
+            SceneTransfer t;
+            t.count = core.engineParamCount();
+            for (int k = 0; k < scenes.getNumChildren(); ++k) {
+                auto sc = scenes.getChild(k);
+                const int idx = sc.getProperty("index", -1);
+                if (idx < 0 || idx >= GlobalMorph::kScenes) continue;
+                for (int i = 0; i < t.count; ++i) {
+                    const int e = i < core.matterE.params.count ? 0 : i < core.matterE.params.count + core.organismE.params.count ? 1 : 2;
+                    t.values[idx][i] = (float) sc.getProperty(paramId(e, core.engineParam(i).name), core.engineParam(i).defV);
+                }
+                t.valid[idx] = true;
+            }
+            tree.removeChild(scenes, nullptr);
+            apvts.replaceState(tree);
+            pendingScenes = t;            // hosts restore state before (or between) process calls
+            scenesPending.store(true);
+        }
 }
 
 juce::AudioProcessorEditor* MatterAudioProcessor::createEditor() { return new MatterAudioProcessorEditor(*this); }

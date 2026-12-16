@@ -134,6 +134,20 @@ public:
         label.setJustificationType(juce::Justification::centredLeft);
     }
     juce::Font getPopupMenuFont() override { return font(12.0f, false); }
+
+    // aluminium push button (scene capture etc.)
+    void drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&, bool hover, bool down) override {
+        auto r = b.getLocalBounds().toFloat().reduced(1.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.45f)); g.fillRoundedRectangle(r.translated(0, down ? 0.5f : 1.5f), 3.0f);
+        juce::ColourGradient pg(down ? col::aluminiumDk : col::aluminium, r.getX(), r.getY(), down ? col::aluminium : col::aluminiumDk, r.getX(), r.getBottom(), false);
+        g.setGradientFill(pg); g.fillRoundedRectangle(r, 3.0f);
+        g.setColour(hover ? col::amber : juce::Colour(0xff3c4042)); g.drawRoundedRectangle(r, 3.0f, 1.0f);
+    }
+    juce::Font getTextButtonFont(juce::TextButton&, int h) override { return font(std::min(16.0f, (float) h * 0.45f)); }
+    void drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool) override {
+        g.setColour(juce::Colour(0xff1f2224)); g.setFont(getTextButtonFont(b, b.getHeight()));
+        g.drawText(b.getButtonText(), b.getLocalBounds(), juce::Justification::centred);
+    }
 };
 
 } // namespace matter::ui

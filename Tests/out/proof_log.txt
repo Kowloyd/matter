@@ -46,18 +46,18 @@ PASS  P2   MATTER METAL->GLASS morph is click-free        max sample step / RMS:
 PASS  P3   96 voices: 32 notes into 3 engines             MATTER 32 voices, ORGANISM 32 held notes, ENTROPY 32 voices
 PASS  P3   voice stealing at the 32-voice limit           max active MATTER 32 / ENTROPY 32; steals MATTER 8, ENTROPY 8
 PASS  P3   rapid MIDI stress (1 ch): no stuck notes       1797 note-ons + bends/pressure/pedal in 9.5 s; 6 s after release: MATTER 0, ORGANISM 0 held/0 sounding, ENTROPY 0 voices
-PASS  P3   stress (1 ch): output sane                     NaN/Inf 0, peak 0.891 (ceiling 0.891), DC offset 9.7e-05
+PASS  P3   stress (1 ch): output sane                     NaN/Inf 0, peak 0.891 (ceiling 0.891), DC offset 3.3e-05
 PASS  P3   stress (1 ch): zero heap allocations in process() 0 allocations during 6000 blocks
 PASS  P3   rapid MIDI stress (MPE, 15 ch): no stuck notes 1784 note-ons + bends/pressure/pedal in 9.5 s; 6 s after release: MATTER 0, ORGANISM 0 held/0 sounding, ENTROPY 0 voices
-PASS  P3   stress (MPE): output sane                      NaN/Inf 0, peak 0.891 (ceiling 0.891), DC offset 2.4e-04
+PASS  P3   stress (MPE): output sane                      NaN/Inf 0, peak 0.891 (ceiling 0.891), DC offset 2.1e-04
 PASS  P3   stress (MPE): zero heap allocations in process() 0 allocations during 6000 blocks
 PASS  P3   sample-accurate MIDI (note at offset 137)      MATTER first sample 138; ORGANISM first sample 137; ENTROPY first sample 137; 
 PASS  P3   disabling ENTROPY does not disturb the others  MATTER and ORGANISM buses bit-identical to a run without ENTROPY; ENTROPY fades out in 10 ms (later RMS 3.8e-02)
-PASS  P3   CPU worst case (96 voices), buffer 256         44.1k:33% 48.0k:35% 88.2k:67% 96.0k:73% 176.4k:130% 192.0k:140% (mean load of ONE core)
-PASS  P3   CPU worst case at 48 kHz, buffer sizes         32:35% 64:34% 128:35% 256:34% 512:35% 1024:36% 
-PASS  P3   CPU per engine (32 voices each, 48k)           MATTER 6.2%  ORGANISM 1.1%  ENTROPY 27.3%  
-PASS  P3   CPU governor at 176.4 kHz                      governor shed voices in 6 steps -> 40 voices left sounding, load 65% (target 70%)
-PASS  P3   CPU governor at 192.0 kHz                      governor shed voices in 7 steps -> 28 voices left sounding, load 69% (target 70%)
-PASS  P3   CPU typical (8 notes per engine), 48 kHz       30 voices sounding, mean 10.1%, worst block 36.1% of one core
+PASS  P3   CPU worst case (96 voices), buffer 256         44.1k:32% 48.0k:34% 88.2k:66% 96.0k:71% 176.4k:129% 192.0k:139% (mean load of ONE core)
+PASS  P3   CPU worst case at 48 kHz, buffer sizes         32:35% 64:34% 128:34% 256:34% 512:34% 1024:34% 
+PASS  P3   CPU per engine (32 voices each, 48k)           MATTER 6.5%  ORGANISM 1.1%  ENTROPY 28.0%  
+PASS  P3   CPU governor at 176.4 kHz                      governor shed voices in 7 steps -> 36 voices left sounding, load 66% (target 70%)
+PASS  P3   CPU governor at 192.0 kHz                      governor shed voices in 7 steps -> 28 voices left sounding, load 67% (target 70%)
+PASS  P3   CPU typical (8 notes per engine), 48 kHz       30 voices sounding, mean 9.6%, worst block 12.3% of one core
 
 TOTAL: 50 passed, 0 failed

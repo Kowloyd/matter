@@ -53,6 +53,58 @@ private:
     std::function<void(float)> zoomCallback;
 };
 
+// ---- INTERACTION page --------------------------------------------------------------
+// Modulation route card: ON, AMOUNT, SMOOTHING, POLARITY, RESPONSE, DEST + live modulation meter.
+class ModRouteCard : public juce::Component {
+public:
+    ModRouteCard(MatterAudioProcessor& p, int route);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    int route; float value = 0;
+    juce::OwnedArray<ParamControl> controls;
+};
+// Event or audio route cell: ON + one knob + live indicator (routed-event lamp / safety lamp).
+class SmallRouteCard : public juce::Component {
+public:
+    SmallRouteCard(MatterAudioProcessor& p, int route, bool audio);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    int route; bool audio; float lamp = 0; float safety = -1; uint64_t lastCount = 0; bool first = true;
+    juce::OwnedArray<ParamControl> controls;
+};
+class MorphPanel : public juce::Component {
+public:
+    explicit MorphPanel(MatterAudioProcessor& p);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    MatterAudioProcessor& proc;
+    juce::TextButton capture[4], clear[4];
+    juce::OwnedArray<ParamControl> controls;
+    bool valid[4] {}; float position = 0, amount = 0;
+};
+class InteractionPage : public juce::Component {
+public:
+    explicit InteractionPage(MatterAudioProcessor& p);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    juce::OwnedArray<ModRouteCard> mods;
+    juce::OwnedArray<SmallRouteCard> events, audios;
+    std::unique_ptr<MorphPanel> morph;
+    float modOut[3] {};
+};
+class PageTabs : public juce::Component {
+public:
+    std::function<void(int)> onSelect;
+    int current = 0;
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    static constexpr int kTabs = 2;
+};
+
 class MatterAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit MatterAudioProcessorEditor(MatterAudioProcessor&);
@@ -61,6 +113,7 @@ public:
     void resized() override;
     static constexpr int kW = 1200, kH = 850;
     void refreshNow() { timerCallback(); }   // used by the snapshot tool
+    void showPage(int page);
 private:
     void timerCallback() override;
     MatterAudioProcessor& proc;
@@ -71,6 +124,8 @@ private:
     } content;
     std::unique_ptr<EngineColumn> columns[3];
     std::unique_ptr<MasterColumn> master;
+    std::unique_ptr<InteractionPage> interactionPage;
+    PageTabs tabs;
     VisualState state;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MatterAudioProcessorEditor)

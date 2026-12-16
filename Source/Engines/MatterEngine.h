@@ -145,6 +145,8 @@ public:
     }
 
     const char* name() const override { return "MATTER"; }
+    // Interaction-matrix destinations: MORPH, DEFORM, DAMPING
+    const char* modDestName(int k) const override { static const char* d[] = {"MORPH", "DEFORM", "DAMPING"}; return d[k % 3]; }
     ExpressionState expr;
 
     void prepare(float sampleRate, int) override {
@@ -177,6 +179,7 @@ public:
                 if (e.value <= 0) { noteOff(e.note, e.channel); break; }
                 const int i = alloc.allocate(e.note, e.channel);
                 startVoice(i, e.note, e.channel, e.value);
+                lastNote = e.note; ++io.eventsOut; io.eventStrength = 1.0f;
                 break;
             }
             case MidiType::NoteOff: noteOff(e.note, e.channel); break;
@@ -195,14 +198,38 @@ public:
     }
 
     void process(float* L, float* R, int n) override {
+        if (io.triggers > 0) { strike(io.triggers, io.triggerStrength); io.triggers = 0; }
         int done = 0;
         while (done < n) {
             const int len = std::min(kSub, n - done);
             updateModeTables();
+            const float* ain = io.audioIn ? io.audioIn + done : nullptr;
             for (int i = 0; i < kMaxVoices; ++i)
-                if (alloc.slots[i].active) renderVoice(i, L + done, R + done, len);
+                if (alloc.slots[i].active) renderVoice(i, L + done, R + done, len, ain);
             done += len;
         }
+        // modulation output: total resonant energy of all voices, -60..0 dB -> 0..1
+        float etot = 0; for (int i = 0; i < kMaxVoices; ++i) if (alloc.slots[i].active) etot += voices[i].energy;
+        io.modOut = clampf((10.0f * std::log10(etot + 1e-12f) + 60.0f) / 60.0f, 0.0f, 1.0f);
+    }
+
+    // External excitation (event routing): re-strike every sounding voice; with no voice
+    // sounding, strike a one-shot IMPACT voice on the last played note.
+    void strike(int count, float strength) {
+        bool any = false;
+        for (int i = 0; i < kMaxVoices; ++i) {
+            if (!alloc.slots[i].active || voices[i].released) continue;
+            auto& v = voices[i];
+            v.strikeT = 0; v.strikeAmp = clampf(strength, 0, 1) * (0.5f + 0.5f * v.vel); any = true;
+        }
+        if (!any) {
+            const int i = alloc.allocate(lastNote, 0);
+            startVoice(i, lastNote, 0, clampf(strength, 0.05f, 1.0f));
+            voices[i].exType = IMPACT;            // one-shot: rings out on its own
+            alloc.slots[i].held = false;
+        }
+        io.eventsOut += count;
+        io.eventStrength = std::max(io.eventStrength, strength * EngineIO::kHopDecay);   // derived event
     }
 
 private:
@@ -225,7 +252,9 @@ private:
         int channel = 0; bool released = false, shed = false; uint32_t couplePhase = 0;
         // excitation state
         int exType = 0; float exT = 0, exDur = 0, exAmp = 0, nextImpulse = 0, noiseLp = 0, bowEnv = 0;
+        float strikeT = 1e9f, strikeAmp = 0;   // externally triggered strike (event routing)
     };
+    int lastNote = 48;
     std::array<Voice, kMaxVoices> voices;
 
     void noteOff(int note, int ch) {
@@ -241,7 +270,7 @@ private:
         // Hertz contact: harder material/higher velocity -> shorter contact time (0.08 .. 4 ms)
         v.exDur = std::max(1.0f, sr * (0.004f * std::pow(1.0f - impactHardness, 2.0f) + 0.00008f) * (1.2f - 0.4f * vel));
         v.exAmp = vel;
-        v.nextImpulse = 0; v.noiseLp = 0; v.bowEnv = 0;
+        v.nextImpulse = 0; v.noiseLp = 0; v.bowEnv = 0; v.strikeT = 1e9f; v.strikeAmp = 0;
         v.pan = 0.5f + 0.35f * rng.bi();
         for (int k = 0; k < kModes; ++k) {
             v.jitter[k] = rng.bi();
@@ -252,7 +281,7 @@ private:
 
     // Material morph: ratios interpolated in log-frequency, damping/amp linearly.
     void updateModeTables() {
-        const float m = morphSmooth.next(morph);
+        const float m = morphSmooth.next(clampf(morph + io.mod[0], 0.0f, 1.0f));
         const auto& A = materials[(int) clampf(materialA, 0, 7)];
         const auto& B = materials[(int) clampf(materialB, 0, 7)];
         const bool exp = opMode >= 0.5f;
@@ -306,16 +335,18 @@ private:
                 break;
             }
         }
+        if (v.strikeT < v.exDur) e += v.strikeAmp * (1.0f - std::cos(kTwoPi * v.strikeT / v.exDur)) / v.exDur;
+        v.strikeT += 1.0f;
         v.exT += 1.0f;
         return e;
     }
 
-    void renderVoice(int vi, float* L, float* R, int len) {
+    void renderVoice(int vi, float* L, float* R, int len, const float* ain) {
         Voice& v = voices[vi];
         const int ch = expr.chan(v.channel);
         const float bend = std::exp2(expr.bend[ch] * expr.bendRangeSemis / 12.0f);
         const float press = std::max(expr.pressure[ch], v.polyPressure);
-        float dDeform = deform, dDamp = damping, dCoup = coupling, dPos = position;
+        float dDeform = clampf(deform + io.mod[1], 0, 1), dDamp = clampf(damping + 0.5f * io.mod[2], 0, 1), dCoup = coupling, dPos = position;
         switch ((int) pressureTarget) { // aftertouch / MPE pressure assignment
             case 0: dDeform = clampf(deform + press, 0, 1); break;
             case 1: dDamp = clampf(damping - 0.5f * press, 0, 1); break;
@@ -360,10 +391,11 @@ private:
         float y = v.lastY;
         for (int n = 0; n < len; ++n) {
             const float ex = excitationSample(v, y);
+            const float ext = ain ? ain[n] : 0.0f;     // audio routing: another engine drives the modes
             float acc = 0;
             for (int k = 0; k < kModes; ++k) {
                 const float zr = v.zr[k], zi = v.zi[k];
-                const float nr = v.r[k] * (v.c[k] * zr - v.s[k] * zi) + gain[k] * ex;
+                const float nr = v.r[k] * (v.c[k] * zr - v.s[k] * zi) + gain[k] * ex + v.gc[k] * ext;
                 const float ni = v.r[k] * (v.s[k] * zr + v.c[k] * zi);
                 v.zr[k] = nr; v.zi[k] = ni; acc += ni;
             }

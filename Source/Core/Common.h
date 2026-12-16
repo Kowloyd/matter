@@ -178,8 +178,23 @@ struct VoiceAllocator {
     int heldCount() const { int n = 0; for (auto& s : slots) n += (s.active && (s.held || s.sustained)) ? 1 : 0; return n; }
 };
 
+// Inter-engine connection points (written/read by the Interaction Matrix between
+// control frames; never touched by other threads).
+struct EngineIO {
+    float mod[3] {};                  // modulation offsets, -1..1, for the engine's three destinations
+    const float* audioIn = nullptr;   // external mono audio for the current process() call (already scaled)
+    int triggers = 0;                 // external event triggers to execute in the next process() call
+    float triggerStrength = 1.0f;
+    float modOut = 0.0f;              // engine's modulation output, 0..1
+    int eventsOut = 0;                // events produced since the consumer last cleared it
+    float eventStrength = 0.0f;       // strongest of those events: 1 = native, x0.75 per routed hop
+    static constexpr float kHopDecay = 0.75f;
+};
+
 // Common engine interface. process() ADDS into L/R.
 struct EngineBase {
+    EngineIO io;
+    virtual const char* modDestName(int k) const = 0;
     virtual ~EngineBase() = default;
     virtual const char* name() const = 0;
     virtual void prepare(float sampleRate, int maxBlock) = 0;

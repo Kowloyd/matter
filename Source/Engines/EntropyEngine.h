@@ -57,6 +57,8 @@ public:
         params.add("env.release", &releaseT, 0, 1, 0.3f);
     }
     const char* name() const override { return "ENTROPY"; }
+    // Interaction-matrix destinations: CHAOS, FRACTAL DEPTH, FEEDBACK
+    const char* modDestName(int k) const override { static const char* d[] = {"CHAOS", "FRACTAL", "FEEDBACK"}; return d[k % 3]; }
     ExpressionState expr;
     VoiceAllocator alloc;
     int userLimit = kMaxVoices;
@@ -92,7 +94,7 @@ public:
                 const bool legato = mono >= 0.5f && alloc.slots[0].active;
                 const int i = alloc.allocate(e.note, e.channel);
                 startVoice(i, e.note, e.channel, e.value, legato);
-                scopeVoice = i;
+                scopeVoice = i; ++io.eventsOut; io.eventStrength = 1.0f;
                 break;
             }
             case MidiType::NoteOff: noteOff(e.note, e.channel); break;
@@ -110,16 +112,30 @@ public:
     }
 
     void process(float* L, float* R, int n) override {
+        // event routing: a trigger kicks every voice's Lorenz system across the separatrix
+        if (io.triggers > 0) { kickStrength = io.triggerStrength; kickAge = 0; }
+        for (; io.triggers > 0; --io.triggers)
+            for (int i = 0; i < kMaxVoices; ++i)
+                if (alloc.slots[i].active) {
+                    auto& l = voices[i].lor;
+                    l.x = -l.x * (0.5 + 0.5 * io.triggerStrength) + 3.0 * io.triggerStrength * rng.bi();
+                    l.y = -l.y;
+                }
         int done = 0;
         while (done < n) {
             const int len = std::min(kSub, n - done);
             // optional shared global chaotic system (slow, 1 Lorenz step per sub-block)
             global.rho = 24.0 + 20.0 * chaos;
             global.step(0.004 + 0.02 * evolution);
+            const float* ain = io.audioIn ? io.audioIn + done : nullptr;
             for (int i = 0; i < kMaxVoices; ++i)
-                if (alloc.slots[i].active) renderVoice(i, L + done, R + done, len);
+                if (alloc.slots[i].active) renderVoice(i, L + done, R + done, len, ain);
             done += len;
         }
+        // modulation output: Lorenz x of the newest voice (0..1); 0 when silent
+        if (scopeVoice >= 0 && alloc.slots[scopeVoice].active)
+            io.modOut = clampf(0.5f + 0.5f * voices[scopeVoice].lor.nx(), 0.0f, 1.0f) * voices[scopeVoice].env;
+        else io.modOut = 0.0f;
     }
 
 private:
@@ -127,7 +143,7 @@ private:
     float sr = 48000; uint64_t seed = 99;
     Rng rng {99};
     Lorenz global;
-    uint32_t scopeTick = 0;
+    uint32_t scopeTick = 0; int lobe = 0; float kickStrength = 0, kickAge = 1e9f;
     std::vector<float> delayMem; int maxDelay = 4096;
 
     struct Voice {
@@ -157,15 +173,15 @@ private:
         std::fill(delayMem.begin() + (size_t) i * 4 * maxDelay, delayMem.begin() + (size_t) (i + 1) * 4 * maxDelay, 0.0f);
     }
 
-    void renderVoice(int vi, float* L, float* R, int len) {
+    void renderVoice(int vi, float* L, float* R, int len, const float* ain) {
         Voice& v = voices[vi];
         const int ch = expr.chan(v.channel);
         const float bend = std::exp2(expr.bend[ch] * expr.bendRangeSemis / 12.0f);
         const float press = std::max(expr.pressure[ch], v.polyPressure);       // pressure -> chaos & turbulence
         const float timbre = expr.timbre[ch];                                    // MPE slide -> fractal depth
-        const float CH = clampf(chaos + 0.4f * press, 0, 1);
+        const float CH = clampf(chaos + 0.4f * press + io.mod[0], 0, 1);
         const float TU = clampf(turbulence + 0.3f * press, 0, 1);
-        const float FD = clampf(fractalDepth + 0.5f * timbre, 0, 1);
+        const float FD = clampf(fractalDepth + 0.5f * timbre + io.mod[1], 0, 1);
         const float f = v.f0 * bend;
 
         // ---- control-rate: logistic parameter, random walks, Julia modulator ----
@@ -188,7 +204,8 @@ private:
         const float dt = (float) std::min(0.05, f * 0.72 / sr);
         const float atk = std::exp(-1.0f / (sr * (0.001f + 0.5f * attack * attack)));
         const float rel = std::exp(-1.0f / (sr * (v.shed ? 0.005f : 0.01f + 3.0f * releaseT * releaseT)));
-        const float fb = 0.97f * feedback;
+        const float fbAmt = clampf(feedback + io.mod[2], 0, 1);
+        const float fb = 0.97f * fbAmt;
         const float period = sr / f;
         const float pl = std::sqrt(1.0f - v.pan), pr = std::sqrt(v.pan);
         float* dl = delayMem.data() + (size_t) vi * 4 * maxDelay;
@@ -228,6 +245,7 @@ private:
 
             const float cm = 0.15f + 0.6f * CH;
             float m = (1.0f - cm) * osc + cm * 1.4f * lx + 0.15f * TU * noise;
+            if (ain) m += 2.0f * ain[n];          // audio routing: incoming audio enters the chaos network
 
             // feedback delay network (4 lines, Hadamard, tanh in loop)
             float net = 0;
@@ -250,7 +268,7 @@ private:
                 net *= 0.25f;
             }
             v.writePos = (v.writePos + 1) & mask;
-            float y = m * (1.0f - 0.5f * feedback) + net * feedback * 1.2f;
+            float y = m * (1.0f - 0.5f * fbAmt) + net * fbAmt * 1.2f;
 
             // output shaper: sine wave-folder driven by the fractal modulator
             if (fold > 1.0001f) y = std::sin(kPi * 0.5f * fold * y) * (1.0f / std::sqrt(fold));
@@ -263,6 +281,17 @@ private:
             const float accent = 0.55f + 0.45f * v.logiSmooth;
             y = std::tanh(1.2f * y) * v.env * v.vel * 0.3f * accent;
             L[n] += y * pl; R[n] += y * pr;
+            if (vi == scopeVoice) {                // lobe switch of the newest voice = an ENTROPY event
+                const int side = v.lor.x > 2.0 ? 1 : (v.lor.x < -2.0 ? -1 : lobe);
+                if (side != lobe) {
+                    if (lobe != 0) {   // a switch within 50 ms of a routed kick is a derived event
+                        ++io.eventsOut;
+                        io.eventStrength = std::max(io.eventStrength, kickAge < 0.05f * sr ? kickStrength * EngineIO::kHopDecay : 1.0f);
+                    }
+                    lobe = side;
+                }
+                ++kickAge;
+            }
             if (vi == scopeVoice && ((++scopeTick & 7) == 0)) {
                 scopeX[scopeWrite] = (float) v.lor.x; scopeZ[scopeWrite] = (float) v.lor.z;
                 scopeWrite = (scopeWrite + 1) % kScope;

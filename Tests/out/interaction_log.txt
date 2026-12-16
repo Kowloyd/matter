@@ -1,0 +1,50 @@
+
+=== modulation response, polarity, smoothing ===
+PASS  RESPONSE curves at input 0.5                       linear 0.500, exponential 0.119, logarithmic 0.772, step 0.667; all map 0->0 and 1->1: yes
+PASS  POLARITY (O>M, source 0.75, amount 0.8, dest DEFORM) + 0.600 - -0.600 +/- 0.400 (expected 0.600 / -0.600 / 0.400)
+PASS  SMOOTHING time constant 1 ms .. 2 s                smoothing 0.0: tau 0.0013 s (design 0.0010); smoothing 0.5: tau 0.0453 s (design 0.0447); smoothing 1.0: tau 2.0000 s (design 2.0000); 
+
+=== modulation routing: each of the 6 routes ===
+PASS  MOD M>O (MATTER -> ORGANISM dest 0)                dest received |mod| up to 1.00; dest audio changed 99 %; source bus bit-identical: yes; route OFF -> 0 received
+PASS  MOD M>E (MATTER -> ENTROPY dest 0)                 dest received |mod| up to 1.00; dest audio changed 100 %; source bus bit-identical: yes; route OFF -> 0 received
+PASS  MOD O>M (ORGANISM -> MATTER dest 0)                dest received |mod| up to 1.00; dest audio changed 85 %; source bus bit-identical: yes; route OFF -> 0 received
+PASS  MOD O>E (ORGANISM -> ENTROPY dest 0)               dest received |mod| up to 1.00; dest audio changed 99 %; source bus bit-identical: yes; route OFF -> 0 received
+PASS  MOD E>M (ENTROPY -> MATTER dest 0)                 dest received |mod| up to 0.43; dest audio changed 83 %; source bus bit-identical: yes; route OFF -> 0 received
+PASS  MOD E>O (ENTROPY -> ORGANISM dest 0)               dest received |mod| up to 0.43; dest audio changed 97 %; source bus bit-identical: yes; route OFF -> 0 received
+
+=== event routing: each of the 6 routes ===
+PASS  EVENT M>O (MATTER -> ORGANISM)                     3 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
+PASS  EVENT M>E (MATTER -> ENTROPY)                      3 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
+PASS  EVENT O>M (ORGANISM -> MATTER)                     271 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
+PASS  EVENT O>E (ORGANISM -> ENTROPY)                    271 triggers routed in 4 s; destination audio changed 98 %; source bit-identical: yes
+PASS  EVENT E>M (ENTROPY -> MATTER)                      406 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
+PASS  EVENT E>O (ENTROPY -> ORGANISM)                    406 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
+      (MATTER events = note-ons and strikes: the 3-note chord gives exactly 3)
+PASS  ORGANISM triggers MATTER excitation                MATTER level 3-6 s after a WOOD strike: 1.1e-06 -> 4.1e-01
+PASS  ENTROPY attractor lobe switches trigger ORGANISM events ORGANISM events: 0 without route, 204 with (one per Lorenz lobe switch)
+PASS  EVENT probability (AMOUNT 0.5) and rate limit      routed 398 of 799 source events (49.8 %); max pending triggers per frame 3 (limit 8)
+
+=== audio routing ===
+PASS  AUDIO M>O (MATTER -> ORGANISM)                     destination audio changed 100 %; source bit-identical: yes; silent source -> destination unchanged: yes
+PASS  AUDIO M>E (MATTER -> ENTROPY)                      destination audio changed 44 %; source bit-identical: yes; silent source -> destination unchanged: yes
+PASS  AUDIO O>M (ORGANISM -> MATTER)                     destination audio changed 20 %; source bit-identical: yes; silent source -> destination unchanged: yes
+PASS  AUDIO O>E (ORGANISM -> ENTROPY)                    destination audio changed 22 %; source bit-identical: yes; silent source -> destination unchanged: yes
+PASS  AUDIO E>M (ENTROPY -> MATTER)                      destination audio changed 31 %; source bit-identical: yes; silent source -> destination unchanged: yes
+PASS  AUDIO E>O (ENTROPY -> ORGANISM)                    destination audio changed 100 %; source bit-identical: yes; silent source -> destination unchanged: yes
+PASS  ENTROPY audio drives MATTER excitation             MATTER level 2-4 s: 2.1e-04 -> 1.0e-01
+
+=== feedback protection, independence, determinism, CPU ===
+PASS  all 18 routes at maximum: stable                   8 notes for 8 s, every mod/event/audio route at full: output peak 0.891, engine bus peak 2.89, NaN 0, audio safety reductions 3464
+PASS  all routes at maximum: no self-sustaining loop     RMS 5-6 s after the last note-off: 4.12e-04; event-loop hops blocked by the strength limit: 7378
+PASS  audio / event / modulation routing are independent audio-only run: 0 events routed, max modulation 0.0; modulation-only run: audio injection used: no
+PASS  deterministic with all routes active               two runs, same seed, 3 s, compared sample by sample
+PASS  CPU, 96 voices, 48 kHz: interaction overhead       all routes ON 38.0 % vs all OFF 34.2 % of one core
+
+=== global morph ===
+PASS  MORPH interpolates continuous, switches discrete at midpoint pos 0.00: CHAOS 0.10 DENSITY 0.20 MAT METAL; pos 0.75: CHAOS 0.30 DENSITY 0.38 MAT METAL; pos 1.50: CHAOS 0.50 DENSITY 0.55 MAT GLASS; pos 2.25: CHAOS 0.70 DENSITY 0.73 MAT GLASS; pos 3.00: CHAOS 0.90 DENSITY 0.90 MAT GLASS; 
+PASS  MORPH amount 0 -> live host values                 CHAOS 0.50, MATERIAL WOOD
+PASS  MORPH amount 0.5 blends live and scene             CHAOS 0.300 (live 0.5, scene A 0.1)
+PASS  MORPH at a scene sounds exactly like that scene    2 s, all three engines, sample by sample
+PASS  MORPH sweep METAL->CRYSTAL is click-free           max sample step / RMS: static 0.56, morphing 0.66
+
+INTERACTION TOTAL: 35 passed, 0 failed

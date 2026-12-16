@@ -69,18 +69,23 @@ public:
     }
 
     const char* name() const override { return "ORGANISM"; }
+    // Interaction-matrix destinations: DENSITY, ENERGY, MUTATION
+    const char* modDestName(int k) const override { static const char* d[] = {"DENSITY", "ENERGY", "MUTATION"}; return d[k % 3]; }
     ExpressionState expr;
     VoiceAllocator notes; // held MIDI notes in PLAY mode
 
     void setSeed(uint64_t s) override { seed = s; }
-    void prepare(float sampleRate, int) override { sr = sampleRate; reset(); }
+    void prepare(float sampleRate, int) override {
+        sr = sampleRate; reset();
+        modDecay = std::exp(-1.0f / (0.15f * sr)); inRelease = std::exp(-1.0f / (0.03f * sr));
+    }
     void reset() override {
         rng.reseed(seed);
         ca.clear(); ca.randomise(rng, 0.3f);
         rd.reset(rng);
         for (auto& v : ev) v = EventVoice {};
         for (auto& s : notes.slots) s = VoiceSlot {};
-        pendingCount = 0; frozenCount = 0; wasFrozen = false;
+        pendingCount = 0; frozenCount = 0; wasFrozen = false; modEnv = 0; inEnv = 0; inGate = false;
         stepPhase = 0; stepIndex = -1; freePeriod = sr / 8.0f; freeCounter = 0;
         walk.value = 0.5f;
         eventsEmitted = ticks = 0; onsetLogCount = 0; samplePos = 0;
@@ -107,7 +112,7 @@ public:
                 const int i = notes.allocate(e.note, e.channel);
                 noteVel[i] = e.value;
                 if (playMode >= 0.5f) // immediate, sample-accurate event at the note's pitch
-                    trigger(playCategory(e.note), midiToHz(e.note), e.value * (0.4f + 0.6f * energy), 0.5f, e.channel, e.note);
+                    trigger(playCategory(e.note), midiToHz(e.note), e.value * (0.4f + 0.6f * effEnergy()), 0.5f, e.channel, e.note);
                 break;
             }
             case MidiType::NoteOff: noteOff(e.note, e.channel); break;
@@ -126,7 +131,31 @@ public:
             if (std::fabs(ph - stepPhase) > 1e-3) { stepPhase = ph; stepIndex = (long long) std::ceil(ph - 1e-9) - 1; }
             havePpq = false;
         }
+        // event routing: each external trigger becomes an immediate event at a random cell
+        eventOrigin = io.triggerStrength * EngineIO::kHopDecay;    // events caused by routing are derived
+        for (; io.triggers > 0; --io.triggers) {
+            const int c = rng.below(W * H), x = c % W, y = c / W;
+            const float f = (40.0f * std::pow(25.0f, baseFreq)) * std::exp2((float) y * 3.0f / edo);
+            const int cat = categoryForce < 3.5f ? (int) categoryForce : rdCategory(x, y);
+            trigger(cat, f, effEnergy() * clampf(io.triggerStrength, 0, 1), (float) x / (W - 1), -1, -1);
+        }
+        eventOrigin = 1.0f;
         for (int i = 0; i < n; ++i) {
+            // audio routing: onsets in the incoming audio (envelope follower + hysteresis) trigger events
+            if (io.audioIn) {
+                const float a = std::fabs(io.audioIn[i]);
+                inEnv = a > inEnv ? a : inEnv * inRelease;
+                if (!inGate && inEnv > 0.12f) { inGate = true; ++io.triggers; io.triggerStrength = clampf(inEnv * 2.0f, 0.2f, 1.0f); }
+                else if (inGate && inEnv < 0.05f) inGate = false;
+            }
+            if (io.triggers > 0 && io.audioIn) {     // audio-onset events start at the onset sample
+                const int c = rng.below(W * H);
+                eventOrigin = EngineIO::kHopDecay;
+                trigger(categoryForce < 3.5f ? (int) categoryForce : rdCategory(c % W, c / W),
+                        (40.0f * std::pow(25.0f, baseFreq)) * std::exp2((float) (c / W) * 3.0f / edo), effEnergy() * io.triggerStrength, 0.5f, -1, -1);
+                io.triggers = 0; eventOrigin = 1.0f;
+            }
+            modEnv *= modDecay;
             if (clockTick()) onTick();
             // release scheduled events whose time has come
             for (int p = 0; p < pendingCount;) {
@@ -141,6 +170,7 @@ public:
             L[i] += l; R[i] += r;
             ++samplePos;
         }
+        io.modOut = clampf(modEnv, 0.0f, 1.0f);
     }
 
     // GENERATIVE FREEZE introspection
@@ -229,7 +259,8 @@ private:
         if (!frozenNow) {
             ca.rule = (int) rule;
             ca.birthProbability = 0.25f + 0.75f * growth;
-            ca.mutationRate = mutation * mutation * 0.08f;
+            const float mut = clampf(mutation + io.mod[2], 0, 1);
+            ca.mutationRate = mut * mut * 0.08f;
             ca.decayGens = 1 + (int) (decay * 6);
             // reaction–diffusion: 3 sub-steps per generation, coupled to the automaton
             for (int i = 0; i < W * H; ++i) if (ca.cells[i] == EXCITED) rd.v[i] = clampf(rd.v[i] + 0.3f * interaction, 0, 1);
@@ -257,14 +288,15 @@ private:
                     const int c = expr.chan(s.channel);
                     const float press = expr.pressure[c];
                     schedule(playCategory(s.note), midiToHz((float) s.note),
-                             noteVel[i] * (0.3f + 0.7f * energy) * (0.6f + 0.4f * press), (float) col / W,
+                             noteVel[i] * (0.3f + 0.7f * effEnergy()) * (0.6f + 0.4f * press), (float) col / W,
                              (int) (col / (float) W * step * 0.9f), s.channel, 0, step);
                 }
             }
             return;
         }
         // GENERATIVE: events from births (or from the frozen generation)
-        int maxEvents = 1 + (int) (density * 15.0f);
+        const float dens = clampf(density + io.mod[0], 0, 1);
+        int maxEvents = 1 + (int) (dens * 15.0f);
         int emitted = 0;
         auto emitCell = [&](int x, int y, uint64_t& counter) {
             if (emitted >= maxEvents) return;
@@ -274,7 +306,7 @@ private:
             const int cat = categoryForce < 3.5f ? (int) categoryForce : rdCategory(x, y);
             int delay = (int) ((float) x / W * step * 0.9f);
             if (clockMode < 0.5f && humanize > 0) delay += (int) (humanize * 0.1f * step * rng.bi());
-            schedule(cat, f, energy * (0.5f + 0.5f * rd.u[y * W + x]), (float) x / (W - 1), std::max(0, delay), -1, 0, step);
+            schedule(cat, f, effEnergy() * (0.5f + 0.5f * rd.u[y * W + x]), (float) x / (W - 1), std::max(0, delay), -1, 0, step);
             ++emitted;
         };
         if (frozenNow) { for (int i = 0; i < frozenCount; ++i) emitCell(frozen[i].x, frozen[i].y, frozenEvents); }
@@ -283,7 +315,7 @@ private:
             const int start = rng.below(W * H);
             for (int k = 0; k < W * H; ++k) { const int i = (start + k) % (W * H); if (ca.cells[i] == EXCITED) emitCell(i % W, i / W, birthEvents); }
             // stochastic events
-            const int extra = (int) (density * density * 3.0f * rng.uni() + 0.5f);
+            const int extra = (int) (dens * dens * 3.0f * rng.uni() + 0.5f);
             for (int k = 0; k < extra; ++k) { const int i = rng.below(W * H); emitCell(i % W, i / W, stochasticEvents); }
         }
     }
@@ -298,6 +330,9 @@ private:
             schedule(cat, freq * 1.5f, amp * 0.6f, clampf(pan + 0.2f * rng.bi(), 0, 1), delay + (int) sub, channel, depth + 1, step);
         }
     }
+
+    float effEnergy() const { return clampf(energy + io.mod[1], 0, 1); }
+    float modEnv = 0, modDecay = 0.9999f, inEnv = 0, inRelease = 0.999f, eventOrigin = 1.0f; bool inGate = false;
 
     void trigger(int cat, float freq, float amp, float pan, int channel, int note) {
         // pick free voice, else steal the quietest
@@ -329,7 +364,8 @@ private:
                 v.zr[k] = v.amp / (1.0f + k * (1.5f - v.bright));      // struck: initial displacement
             }
         }
-        ++eventsEmitted; ++categoryCount[cat];
+        ++eventsEmitted; ++categoryCount[cat]; ++io.eventsOut; io.eventStrength = std::max(io.eventStrength, eventOrigin);
+        modEnv = std::min(1.0f, modEnv + 0.35f * v.amp);
         if (onsetLogCount < kLogMax) onsetLog[onsetLogCount++] = (int) samplePos;
     }
 

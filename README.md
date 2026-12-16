@@ -10,8 +10,9 @@ framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Stand
 | `Source/Core` | `MatterSynth` (engine host, sample-accurate MIDI, limiter, CPU governor), common utilities |
 | `Source/Engines` | `MatterEngine` (modal), `OrganismEngine` (CA + reaction–diffusion), `EntropyEngine` (Lorenz, logistic, Julia, FDN) |
 | `Source/Mathematics` | chaotic and generative systems |
+| `Source/Interaction` | Interaction Matrix (modulation / event / audio routing) and Global Morph |
 | `Source/Plugin` | JUCE processor, editor, look-and-feel, visualizers, lock-free GUI state |
-| `Tests` | `proofs.cpp` (50 tests on the core) + `analysis.py` (15 spectral tests) |
+| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests) |
 | `Tools` | `HostTest` (loads the built VST3 like a DAW, 26 tests), `Snapshot` (renders the GUI to PNG) |
 
 ## Build
@@ -33,6 +34,7 @@ and export the same `JUCE_USE_*=0` flags in `CXXFLAGS` (juceaide is built in a s
 
 ```
 g++ -std=c++17 -O3 -march=native -o build_proofs Tests/proofs.cpp && ./build_proofs Tests/out
+g++ -std=c++17 -O3 -march=native -o build_itests Tests/interaction_tests.cpp && ./build_itests Tests/out
 python3 Tests/analysis.py Tests/out
 build/MatterHostTest_artefacts/Release/MatterHostTest build/MATTER_artefacts/Release/VST3/MATTER.vst3
 ```

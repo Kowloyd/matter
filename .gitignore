@@ -1,5 +1,6 @@
 build/
 build_proofs
+build_itests
 Tests/out/*.wav
 .DS_Store
 *.user

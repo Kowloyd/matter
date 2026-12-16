@@ -26,6 +26,13 @@ struct VisualState {
     float lorenz[3] {};
     float logistic = 0, julia = 0;
     float scopeX[128] {}, scopeZ[128] {};   // oldest -> newest
+    // INTERACTION
+    float modOut[3] {};
+    float routeMod[6] {};
+    uint64_t routeEvents[6] {};
+    float audioSafety[6] {};
+    bool sceneValid[4] {};
+    float morphPosition = 0, morphAmount = 0;
 };
 
 class VisualStateExchange {
