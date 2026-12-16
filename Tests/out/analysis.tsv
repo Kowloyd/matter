@@ -1,0 +1,15 @@
+P1	MATTER: spectral peaks = predicted modal ratios	PASS	METAL 100%; GLASS 100%; WOOD 71%; STONE 100%; MEMBRANE 100%; LIQUID 100%; CRYSTAL 100%; HYBRID 100% of predicted modes found (±1.5%); each material best matches its own model
+P2	MATTER damping law alpha=a+b f^2 (WOOD)	PASS	110 Hz: measured 5.4/s vs model 5.4/s; 303 Hz: measured 8.2/s vs model 8.2/s; 594 Hz: measured 17.4/s vs model 17.4/s; 983 Hz: measured 38.8/s vs model 38.8/s
+P2	MATTER nonlinear deformation (pitch glide)	PASS	MEMBRANE fundamental early/late: deform 0 -> 110.2/109.9 Hz (+0.23%), deform 1 -> 135.0/116.4 Hz (+15.95%) — energy-dependent tension raises pitch at the strike
+P2	MATTER 4 excitation methods are distinct	PASS	IMPACT: centroid 407 Hz, attack 0 ms, sustain 0.34; FRICTION: centroid 2969 Hz, attack 60 ms, sustain 0.88; IMPULSE: centroid 547 Hz, attack 0 ms, sustain 0.75; CONTINUOUS: centroid 845 Hz, attack 310 ms, sustain 0.53
+P2	ENTROPY CHAOS: line spectrum -> continuous	PASS	energy in 40 strongest lines at CHAOS 0/.25/.5/.75/1: 96% / 94% / 57% / 49% / 53% (stable Lorenz = discrete lines; chaotic Lorenz = broadband)
+P2	ENTROPY DENSITY = logistic rate (period-4 accent)	PASS	2.0 it/s -> accent 1.00 Hz (theory 1.00); 9.5 it/s -> accent 4.75 Hz (theory 4.76); 45.3 it/s -> accent 22.64 Hz (theory 22.63); 215.3 it/s -> accent 107.64 Hz (theory 107.63); 1024.0 it/s -> accent 512.00 Hz (theory 512.00) — r=3.52 is in the period-4 window; its low/high alternation puts the main accent line at rate/2
+P2	ENTROPY EVOLUTION: monotonic effect	PASS	drift of 2nd partial (Hz, std): 2.25 → 5.02 → 9.35 → 12.5 → 13.2 (Spearman ρ=+1.00)
+P2	ENTROPY COUPLING: monotonic effect	PASS	energy on f0 harmonic grid: 0.255 → 0.105 → 0.0703 → 0.0447 → 0.0297 (Spearman ρ=-1.00)
+P2	ENTROPY TURBULENCE: monotonic effect	PASS	spectral flatness: 8.08e-08 → 0.00261 → 0.00948 → 0.018 → 0.0311 (Spearman ρ=+1.00)
+P2	MATTER coupling: monotonic effect	PASS	lowest mode (Hz) — mode repulsion: 110 → 110 → 109 → 108 → 105 (Spearman ρ=-1.00)
+P2	MATTER stretch: monotonic effect	PASS	fitted stretch exponent S: 0.97 → 0.985 → 1 → 1.02 → 1.03 (Spearman ρ=+1.00)
+P2	ORGANISM event.spectral: monotonic effect	PASS	spectral centroid (Hz): 552 → 911 → 1.43e+03 → 2.02e+03 → 2.49e+03 (Spearman ρ=+1.00)
+P3	ENTROPY pitch A4 + bend +2 semitones	PASS	440.00 Hz (expected 440.00, -0.0 cents); bent 493.88 Hz (expected 493.88, -0.0 cents)
+P3	MATTER pitch A4 + bend +2 semitones	PASS	440.00 Hz (expected 440.13, -0.5 cents); bent 493.88 Hz (expected 494.03, -0.5 cents)
+P3	ORGANISM pitch A4 + bend +2 semitones	PASS	440.91 Hz (expected 440.00, +3.6 cents); bent 494.38 Hz (expected 493.88, +1.7 cents)

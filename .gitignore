@@ -1,0 +1,5 @@
+build/
+build_proofs
+Tests/out/*.wav
+.DS_Store
+*.user

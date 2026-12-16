@@ -1,0 +1,57 @@
+// Lock-free audio -> GUI state transfer (sequence lock).
+// The audio thread is the only writer and never waits; the GUI thread retries
+// a read if the writer was active during the copy.
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+
+namespace matter {
+
+struct VisualState {
+    float level[3] {};            // engine bus peak (linear)
+    int voices[3] {};             // sounding voices per engine
+    bool engineOn[3] {};
+    float masterPeak[2] {};
+    float cpu = 0;                // fraction of real time (smoothed)
+    // MATTER
+    float modeEnergy[24] {};
+    float modeFreq[24] {};
+    // ORGANISM
+    uint8_t cells[256] {};
+    float rd[256] {};
+    uint64_t generation = 0;
+    uint64_t events = 0;
+    // ENTROPY
+    float lorenz[3] {};
+    float logistic = 0, julia = 0;
+    float scopeX[128] {}, scopeZ[128] {};   // oldest -> newest
+};
+
+class VisualStateExchange {
+public:
+    void publish(const VisualState& s) noexcept {
+        const uint32_t v = seq.load(std::memory_order_relaxed);
+        seq.store(v + 1, std::memory_order_release);           // odd: writing
+        std::atomic_thread_fence(std::memory_order_release);
+        std::memcpy(&data, &s, sizeof(VisualState));
+        std::atomic_thread_fence(std::memory_order_release);
+        seq.store(v + 2, std::memory_order_release);           // even: stable
+    }
+    bool read(VisualState& out) const noexcept {
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            const uint32_t a = seq.load(std::memory_order_acquire);
+            if (a & 1u) continue;
+            std::atomic_thread_fence(std::memory_order_acquire);
+            std::memcpy(&out, &data, sizeof(VisualState));
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (seq.load(std::memory_order_acquire) == a) return true;
+        }
+        return false;
+    }
+private:
+    std::atomic<uint32_t> seq {0};
+    VisualState data;
+};
+
+} // namespace matter
