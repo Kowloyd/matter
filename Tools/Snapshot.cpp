@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/PluginEditor.h"
+#include "Plugin/PresetManager.h"
 #include <map>
 
 class SnapshotApp : public juce::JUCEApplication {
@@ -138,6 +139,82 @@ public:
             R.stop(); { juce::MidiBuffer m; block(m, nullptr); }
         }
 
+        // PRESETS: library operations, glitch-free recall, random state / mutation, A/B, history
+        {
+            auto& pm = proc.presetManager();
+            auto tmp = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("matter_preset_test");
+            tmp.deleteRecursively(); pm.setRoot(tmp);
+            auto check = [](bool ok, const char* what, const juce::String& detail = {}) { std::printf("%s  %s %s\n", ok ? "PASS" : "FAIL", what, detail.toRawUTF8()); };
+            auto run = [&](int blocks, juce::MidiBuffer* first = nullptr, float* maxJump = nullptr, float* lastSample = nullptr) {
+                for (int b = 0; b < blocks; ++b) {
+                    juce::MidiBuffer m; if (b == 0 && first) m = *first;
+                    proc.processBlock(buf, m); editor->refreshNow();
+                    if (maxJump && lastSample) for (int i = 0; i < buf.getNumSamples(); ++i) { const float x = buf.getSample(0, i); *maxJump = std::max(*maxJump, std::abs(x - *lastSample)); *lastSample = x; }
+                }
+            };
+            // 1. load every factory global preset while a chord sounds; the largest sample-to-sample
+            //    step during recall must stay at the level of the music itself (no clicks)
+            juce::MidiBuffer chord; for (int n : {48, 55, 60, 64}) chord.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 100), 0);
+            float jumpRecall = 0, last = 0, jumpMusic = 0;
+            const auto globals = pm.filtered(matter::PK_GLOBAL, matter::PresetManager::SRC_FACTORY);
+            run(40, &chord, &jumpMusic, &last);
+            for (int i : globals) { pm.load(i); run(24, nullptr, &jumpRecall, &last); }
+            check(jumpRecall <= std::max(0.25f, 1.5f * jumpMusic), "every factory global preset recalled while playing, no clicks",
+                  juce::String::formatted("(largest step %.3f during recalls, %.3f in the music itself, %d presets)", jumpRecall, jumpMusic, (int) globals.size()));
+            const auto v = proc.captureValues();
+            const auto& lastPreset = pm.all()[(size_t) globals.back()].preset;
+            const auto want = matter::applyPresetValues(lastPreset, v, proc.registry());
+            int diff = 0; for (const auto& d : proc.registry()) if (std::abs(v.at(d.key) - want.at(d.key)) > 1e-4f * (d.maxV - d.minV)) ++diff;
+            check(diff == 0 && pm.presetName() == juce::String(lastPreset.name), "host parameters equal the recalled preset", juce::String(lastPreset.name));
+            // 2. save / rename / delete in a temporary library
+            juce::String err;
+            proc.synth().morph.position = 1.2f;
+            const bool saved = pm.save("My Patch", "Test", matter::PK_GLOBAL, err);
+            const auto f = tmp.getChildFile("global").getChildFile("My Patch.matterpreset");
+            matter::Preset back; const bool parsed = matter::loadPresetFile(f.getFullPathName().toStdString(), back);
+            check(saved && f.existsAsFile() && parsed && back.hasSeeds && back.cells.size() == 256 && back.values.size() == proc.registry().size(), "SAVE writes a complete global preset",
+                  juce::String((int) back.values.size()) + " values + seeds + ORGANISM pattern");
+            int idx = -1; for (int i = 0; i < (int) pm.all().size(); ++i) if (pm.all()[(size_t) i].preset.name == "My Patch") idx = i;
+            const bool renamed = pm.rename(idx, "Renamed Patch", err) && tmp.getChildFile("global").getChildFile("Renamed Patch.matterpreset").existsAsFile() && !f.existsAsFile();
+            check(renamed, "RENAME moves the file");
+            idx = -1; for (int i = 0; i < (int) pm.all().size(); ++i) if (pm.all()[(size_t) i].preset.name == "Renamed Patch") idx = i;
+            juce::String err2; const bool roFactory = !pm.remove(globals[0], err2);
+            const bool removed = pm.remove(idx, err) && !tmp.getChildFile("global").getChildFile("Renamed Patch.matterpreset").existsAsFile();
+            check(removed && roFactory, "DELETE removes user presets, factory presets are read-only");
+            // engine preset touches only its engine
+            pm.load(globals[1]); run(6);
+            const auto before = proc.captureValues();
+            int eidx = -1; for (int i = 0; i < (int) pm.all().size(); ++i) if (pm.all()[(size_t) i].preset.kind == matter::PK_ENTROPY) { eidx = i; break; }
+            pm.load(eidx); run(6);
+            const auto after = proc.captureValues(); int outside = 0, inside = 0;
+            for (const auto& d : proc.registry()) { const bool ch = std::abs(after.at(d.key) - before.at(d.key)) > 1e-6f; if (d.group == matter::G_ENTROPY) inside += ch; else outside += ch; }
+            check(outside == 0 && inside > 0, "ENTROPY engine preset changes only ENTROPY", juce::String(inside) + " ENTROPY parameters changed");
+            // 3. random state / mutation / history / A-B
+            const auto s0 = proc.captureValues();
+            pm.typedSeed = 777; pm.useTypedSeed = true; pm.randomState(); run(6);
+            const auto r1 = proc.captureValues();
+            pm.undo(); run(6);
+            const auto u = proc.captureValues();
+            pm.typedSeed = 777; pm.useTypedSeed = true; pm.randomState(); run(6);
+            const auto r2 = proc.captureValues();
+            int same = 0; for (const auto& d : proc.registry()) same += std::abs(r1.at(d.key) - r2.at(d.key)) < 1e-4f;
+            int back0 = 0; for (const auto& d : proc.registry()) back0 += std::abs(u.at(d.key) - s0.at(d.key)) < 1e-4f;
+            check(same == (int) proc.registry().size() && back0 == (int) proc.registry().size(), "RANDOM STATE repeatable by seed, UNDO restores", "seed 777");
+            pm.selectSlot(1); run(6); pm.mutate(); run(6); const auto bState = proc.captureValues();
+            pm.selectSlot(0); run(6); const auto aState = proc.captureValues();
+            int aEq = 0; for (const auto& d : proc.registry()) aEq += std::abs(aState.at(d.key) - r2.at(d.key)) < 1e-4f;
+            pm.selectSlot(1); run(6); const auto b2 = proc.captureValues(); int bEq = 0; for (const auto& d : proc.registry()) bEq += std::abs(b2.at(d.key) - bState.at(d.key)) < 1e-4f;
+            check(aEq == (int) proc.registry().size() && bEq == (int) proc.registry().size(), "A/B keeps two independent states", juce::String((int) pm.history.list().size()) + " history steps");
+            pm.capture(0); pm.intensity = 0.8f; pm.mutate(); pm.mutate(); run(6);
+            editor->showPage(6); pm.dispatchPendingMessages(); run(4);
+            save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_presets.png"));
+            tmp.deleteRecursively();
+        }
+
+        // (the global presets above replaced the scenes: capture two again)
+        proc.captureScene(0); { juce::MidiBuffer m; proc.processBlock(buf, m); }
+        set("matter_morph", 0.9f); { juce::MidiBuffer m; proc.processBlock(buf, m); proc.processBlock(buf, m); }
+        proc.captureScene(2); { juce::MidiBuffer m; proc.processBlock(buf, m); }
         // processor-level check: morph scenes are saved with the project and restored into a new instance
         juce::MemoryBlock st; proc.getStateInformation(st);
         matter::MatterAudioProcessor other;

@@ -161,6 +161,13 @@ public:
     // musical time the global systems used in the current control frame; playback can impose it
     double frameBpm = 120, framePpq = 0; bool framePlaying = false;
     bool transportOverride = false; double overrideBpm = 120, overridePpq = 0; bool overridePlaying = false;
+    // preset initial conditions: engine seeds (deterministic continuation of every random source),
+    // ORGANISM's starting pattern, and a restart of Global Mathematics from its SEED parameter
+    void applyInitialConditions(const uint64_t engineSeeds[3], const uint8_t* organismCells, bool restartMathematics, unsigned engineMask = 7u) {
+        for (int e = 0; e < 3; ++e) if (engineMask & (1u << e)) { seeds[e] = engineSeeds[e]; slots[e].engine->setSeed(seeds[e]); }
+        if (engineMask & 2u) organismE.setInitialCondition(seeds[1], organismCells);
+        if (restartMathematics) { globalMath.reset(); behaviour.reset(); gmRng.reseed(0x6A7Bull); }
+    }
     double hostPpqNow() const { return hostPpq + (double) currentPos / sr * hostBpm / 60.0; }
     bool hostPlayingNow() const { return hostPlaying; }
     void resetEngine(int e) { slots[e].engine->setSeed(seeds[e]); slots[e].engine->reset(); slots[e].engine->io = EngineIO {}; }
@@ -325,13 +332,15 @@ private:
             float l = L[i] * mixMaster, r = R[i] * mixMaster;
             if (!std::isfinite(l) || !std::isfinite(r)) { l = r = 0; ++nanEvents; }
             const float pk = std::max(std::fabs(l), std::fabs(r));
+            limiterInputPeak = std::max(limiterInputPeak, pk);
             const float need = pk > ceiling ? ceiling / pk : 1.0f;
             limEnv = need < limEnv ? need : need + (limEnv - need) * limRelease;
             L[i] = l * limEnv; R[i] = r * limEnv;
         }
     }
 public:
-    float mixMaster = 0.8f;                   // master gain latched at the current frame
+    float mixMaster = 0.8f;
+    float limiterInputPeak = 0;               // highest master level before the limiter (reset by the reader)                   // master gain latched at the current frame
 private:
 
     void beginFrame(int posInBlock) {

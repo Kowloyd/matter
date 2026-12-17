@@ -29,4 +29,4 @@ P6	DAW SYNC: periods start on bar lines (120 BPM, 1 bar)	PASS	5 bar starts in 9 
 P6	DAW SYNC follows tempo (1/4 notes, 4 s)	PASS	90 BPM: 6 periods (expect 6), 180 BPM: 12 (expect 12)
 P6	GM + BEHAVIOUR + all 18 routes at maximum: stable	PASS	output peak 0.891, NaN 0; RMS 6 s after release 4.70e-01 (behaviour keeps striking by design)
 P6	deterministic with GM, behaviour and routing	PASS	3 s, sample by sample
-P6	CPU, 96 voices, 48 kHz	PASS	engines only 48.6 %; + GM (reaction-diffusion, max speed) + behaviour + all routes 41.5 % of one core
+P6	CPU, 96 voices, 48 kHz	PASS	engines only 37.9 %; + GM (reaction-diffusion, max speed) + behaviour + all routes 38.0 % of one core

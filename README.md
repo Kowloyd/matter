@@ -14,8 +14,9 @@ framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Stand
 | `Source/Mathematics/GlobalMathematics.h` | Global Mathematics generator (6 algorithms, 3 control channels + events) |
 | `Source/Behaviour` | Behaviour module (REPEAT, DRIFT, MUTATE, COLLISION, BURST, DISSOLVE; DAW sync / free) |
 | `Source/Recording` | State Recorder: initial full-state snapshot + sample-stamped inputs, EXACT / REGENERATE playback, loop, pause, capture / recall, freeze, JSON export |
+| `Source/Presets` | parameter registry (stable keys), presets + text file format, 28 factory presets, Random State / Mutation generator, history |
 | `Source/Plugin` | JUCE processor, editor, look-and-feel, visualizers, lock-free GUI state |
-| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests), `visualizer_tests.cpp` (15 visualizer-data tests) |
+| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests), `visualizer_tests.cpp` (15 visualizer-data tests), `preset_tests.cpp` (30 preset / random / mutation tests) |
 | `Tools` | `HostTest` (loads the built VST3 like a DAW, 28 tests), `Snapshot` (renders the GUI to PNG) |
 
 ## Build
@@ -41,6 +42,7 @@ g++ -std=c++17 -O3 -march=native -o build_itests Tests/interaction_tests.cpp && 
 g++ -std=c++17 -O3 -march=native -o build_mbtests Tests/math_behaviour_tests.cpp && ./build_mbtests Tests/out
 g++ -std=c++17 -O3 -march=native -o build_rtests Tests/recording_tests.cpp && ./build_rtests Tests/out/recording_results.tsv
 g++ -std=c++17 -O3 -march=native -o build_vtests Tests/visualizer_tests.cpp && ./build_vtests Tests/out/visualizer_results.tsv
+g++ -std=c++17 -O3 -march=native -o build_ptests Tests/preset_tests.cpp && ./build_ptests Tests/out/preset_results.tsv
 python3 Tests/analysis.py Tests/out
 build/MatterHostTest_artefacts/Release/MatterHostTest build/MATTER_artefacts/Release/VST3/MATTER.vst3
 ```
@@ -79,3 +81,20 @@ from state the audio thread publishes (lock-free, at most ~60 times per second, 
 
 The visual fields are written by the DSP but never read by it (tested: scrambling them leaves
 the audio bit-identical).
+
+## Presets, Random State, Mutation
+
+* **Libraries:** GLOBAL, MATTER, ORGANISM, ENTROPY; factory (16 global + 4 per engine, read-only)
+  and user presets (`<user app data>/MATTER/Presets/<kind>/*.matterpreset`, plain text). Load,
+  save, rename, delete; previous / next in the master column.
+* A **global preset** stores every parameter, Morph scenes, the engines' seeds and ORGANISM's cell
+  pattern, so the generative evolution after a recall repeats. Unknown keys are ignored and
+  missing ones fall back to defaults, so presets survive new parameters. Factory presets are
+  gain-staged to peak about -3 dBFS before the output limiter.
+* **Recall without glitches:** the output fades out over 10 ms, every value is applied at once
+  (no half-smoothed discrete switches), then it fades back in.
+* **RANDOM STATE / MUTATE** use musical rules per parameter, plus relationships between
+  parameters (e.g. release follows damping, chaos + feedback + turbulence is limited, at most
+  three event routes, Behaviour always has a target). The same seed gives the same result.
+  FREEZE keeps chosen systems as they are; mutation intensity 0–100 %; RESET; four capture
+  slots; A/B; a mutation history with undo / redo / jump.

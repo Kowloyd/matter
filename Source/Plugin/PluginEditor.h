@@ -3,6 +3,7 @@
 #include "MatterLookAndFeel.h"
 #include "Visualizers.h"
 #include "VisualizerPage.h"
+#include "PresetManager.h"
 
 namespace matter {
 
@@ -40,6 +41,36 @@ private:
     float level = 0;
 };
 
+// A plain scrolling list of rows (preset browser, history).
+class RowList : public juce::Component {
+public:
+    std::function<int()> count;
+    std::function<void(juce::Graphics&, int row, juce::Rectangle<float> r, bool selected)> paintRow;
+    std::function<void(int)> onSelect, onDouble;
+    int selected = -1; float rowH = 22;
+    void ensureVisible(int row) { const int vis = (int) (getHeight() / rowH); if (row < first) first = row; else if (row >= first + vis) first = row - vis + 1; clampFirst(); repaint(); }
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override { const int r = rowAt(e.position.y); if (r >= 0) { selected = r; if (onSelect) onSelect(r); repaint(); } }
+    void mouseDoubleClick(const juce::MouseEvent& e) override { const int r = rowAt(e.position.y); if (r >= 0 && onDouble) onDouble(r); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { first -= (int) std::round(w.deltaY * 8.0f); clampFirst(); repaint(); }
+private:
+    int first = 0;
+    int rowAt(float y) const { const int r = first + (int) (y / rowH); return count && r < count() ? r : -1; }
+    void clampFirst() { const int n = count ? count() : 0; first = juce::jlimit(0, std::max(0, n - (int) (getHeight() / rowH)), first); }
+};
+
+// Preset strip in the master column: name, previous / next, A/B, RANDOM, MUTATE, undo / redo.
+class PresetStrip : public juce::Component, private juce::ChangeListener {
+public:
+    explicit PresetStrip(MatterAudioProcessor& p);
+    ~PresetStrip() override;
+    void resized() override; void paint(juce::Graphics& g) override;
+private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { repaint(); }
+    PresetManager& pm;
+    juce::TextButton prev {"<"}, next {">"}, a {"A"}, b {"B"}, rnd {"RANDOM"}, mut {"MUTATE"}, undo {"UNDO"}, redo {"REDO"};
+};
+
 class MasterColumn : public juce::Component {
 public:
     explicit MasterColumn(MatterAudioProcessor& p, std::function<void(float)> onZoom);
@@ -52,6 +83,7 @@ private:
     juce::OwnedArray<ParamControl> controls;
     juce::ComboBox zoom;
     std::function<void(float)> zoomCallback;
+    PresetStrip presetStrip;
 };
 
 // ---- INTERACTION page --------------------------------------------------------------
@@ -207,13 +239,38 @@ private:
     void doExport();
 };
 
+// ---- PRESETS page ----------------------------------------------------------------------
+class PresetsPage : public juce::Component, private juce::ChangeListener {
+public:
+    explicit PresetsPage(MatterAudioProcessor& p);
+    ~PresetsPage() override;
+    void resized() override; void paint(juce::Graphics& g) override;
+private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
+    void refresh();
+    int selectedEntry() const { return list.selected >= 0 && list.selected < (int) shown.size() ? shown[(size_t) list.selected] : -1; }
+    MatterAudioProcessor& proc; PresetManager& pm;
+    int kind = PK_GLOBAL, source = PresetManager::SRC_ALL;
+    std::vector<int> shown;
+    RowList list, historyList;
+    juce::OwnedArray<TransportKey> kindKeys, sourceKeys, freezeKeys, captureKeys, recallKeys;
+    TransportKey loadKey {TransportKey::Text, "LOAD", ui::col::amber}, saveKey {TransportKey::Text, "SAVE", ui::col::amber},
+                 renameKey {TransportKey::Text, "RENAME", ui::col::amber}, deleteKey {TransportKey::Text, "DELETE", ui::col::terracotta},
+                 randomKey {TransportKey::Text, "RANDOM STATE", ui::col::petrolGlow}, mutateKey {TransportKey::Text, "MUTATE", ui::col::petrolGlow},
+                 resetKey {TransportKey::Text, "RESET", ui::col::terracotta}, undoKey {TransportKey::Text, "UNDO", ui::col::amber}, redoKey {TransportKey::Text, "REDO", ui::col::amber},
+                 aKey {TransportKey::Text, "A", ui::col::amber}, bKey {TransportKey::Text, "B", ui::col::amber}, copyKey {TransportKey::Text, "COPY A > B", ui::col::amber};
+    juce::TextEditor nameEdit, categoryEdit, seedEdit;
+    juce::Slider intensity;
+    juce::String status;
+};
+
 class PageTabs : public juce::Component {
 public:
     std::function<void(int)> onSelect;
     int current = 0;
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
-    static constexpr int kTabs = 6;
+    static constexpr int kTabs = 7;
 };
 
 class MatterAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer {
@@ -240,6 +297,7 @@ private:
     std::unique_ptr<BehaviourPage> behaviourPage;
     std::unique_ptr<ui::VisualizerPage> visualizerPage;
     std::unique_ptr<RecorderPage> recorderPage;
+    std::unique_ptr<PresetsPage> presetsPage;
     PageTabs tabs;
     VisualState state;
 

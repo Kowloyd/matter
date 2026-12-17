@@ -3,9 +3,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Core/MatterSynth.h"
 #include "Recording/StateRecorder.h"
+#include "Presets/FactoryPresets.h"
+#include "Presets/StateGenerator.h"
+#include <mutex>
 #include "VisualState.h"
 
 namespace matter {
+
+class PresetManager;
 
 // One host parameter bound to one engine float.
 struct BoundParam {
@@ -18,7 +23,7 @@ struct BoundParam {
 class MatterAudioProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
     MatterAudioProcessor();
-    ~MatterAudioProcessor() override { stopTimer(); }
+    ~MatterAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -61,8 +66,26 @@ public:
     StateRecorder& stateRecorder() { return recorder; }
     void drainRecorder() { recorder.drain(); }
 
+    // ---- PRESETS / RANDOM STATE (message thread) ----------------------------------------
+    // Everything recalled (presets, random states, mutations, A/B, capture slots, history) goes
+    // through recallState(): the audio thread fades the output out (10 ms), applies all values at
+    // once without smoothing, then fades back in, so discrete switches never click.
+    struct RecallExtras {
+        bool scenes = false; bool sceneValid[GlobalMorph::kScenes] {}; Values sceneValues[GlobalMorph::kScenes];
+        bool seeds = false; uint64_t seedValues[3] {}; unsigned engineMask = 7u; bool restartMath = false;
+        bool cells = false; uint8_t cellValues[256] {};
+    };
+    const std::vector<ParamDesc>& registry() const { return reg; }
+    Values captureValues() const;
+    void recallState(const Values& v, const RecallExtras* extras = nullptr);
+    void fillScenes(Preset& p) const;               // Global Morph scenes of the current state
+    void fillInitialConditions(Preset& p) const;    // engine seeds + ORGANISM cells of the current state
+    PresetManager& presetManager() { return *presets; }
+    bool recallInProgress() const { return recallRequested.load() != appliedRecall.load(); }
+
     // test / tool access
     MatterSynth& synth() { return core; }
+    const MatterSynth& synthConst() const { return core; }
     uint64_t droppedMidiEvents() const { return dropped; }
 
 private:
@@ -72,6 +95,21 @@ private:
     void publishVisualState();
 
     void timerCallback() override { recorder.drain(); }
+    // preset / state recall
+    std::vector<ParamDesc> reg;
+    std::map<std::string, juce::RangedAudioParameter*> paramByKey;
+    struct PendingRecall {
+        bool scenes = false; bool valid[GlobalMorph::kScenes] {}; float values[GlobalMorph::kScenes][GlobalMorph::kMaxParams] {};
+        bool seeds = false; uint64_t seedValues[3] {}; unsigned engineMask = 7u; bool restartMath = false;
+        bool cells = false; uint8_t cellValues[256] {};
+    } pending;
+    std::mutex recallLock;                                   // message thread locks; audio thread only try_locks
+    std::atomic<uint32_t> recallRequested {0}, recallCommitted {0}, appliedRecall {0};
+    int recallPhase = 0;                                     // 0 idle, 1 fading out, 2 fading in
+    float recallGain = 1.0f;
+    bool tryApplyRecall();
+    void applyRecallFade(float* L, float* R, int n);
+    std::unique_ptr<PresetManager> presets;
     MatterSynth core;
     StateRecorder recorder;
     std::vector<BoundParam> bound;

@@ -1,13 +1,11 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "PresetManager.h"
 
 namespace matter {
 
 juce::String MatterAudioProcessor::paramId(int engine, const char* name) {
-    juce::String s = juce::String(engineKey(engine)) + "_";
-    for (auto c : juce::String(name).toLowerCase()) s << (juce::CharacterFunctions::isLetterOrDigit(c) ? juce::String::charToString(c) : "_");
-    while (s.contains("__")) s = s.replace("__", "_");
-    return s.trimCharactersAtEnd("_");
+    return juce::String(paramKey(engine, name));   // the same key presets and the random generator use
 }
 
 juce::StringArray MatterAudioProcessor::choicesFor(int engine, const juce::String& n) {
@@ -102,7 +100,12 @@ MatterAudioProcessor::MatterAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "MATTER", createLayout()) {
     bindParameters();
+    reg = describeParameters(core);
+    for (const auto& d : reg)
+        if (auto* p = apvts.getParameter(juce::String(d.key))) paramByKey[d.key] = p;
+    presets = std::make_unique<PresetManager>(*this);
 }
+MatterAudioProcessor::~MatterAudioProcessor() { stopTimer(); }
 
 void MatterAudioProcessor::bindParameters() {
     bound.clear();
@@ -223,9 +226,11 @@ void MatterAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     float* L = buffer.getWritePointer(0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
     auto it = midi.cbegin();
+    // a recall was requested: fade out first, parameters stay as they are until the output is silent
+    if (recallPhase == 0 && recallRequested.load(std::memory_order_acquire) != appliedRecall.load(std::memory_order_relaxed)) recallPhase = 1;
     for (int start = 0; start < n; start += kChunk) {
         const int len = std::min(kChunk, n - start);
-        pushParameters(len);
+        if (recallPhase != 1) pushParameters(len);
         events.clear();
         for (; it != midi.cend() && (*it).samplePosition < start + len; ++it) {
             MidiEvent e;
@@ -239,6 +244,7 @@ void MatterAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             core.process(L + start, tmp, len, events.data(), (int) events.size());
             for (int i = 0; i < len; ++i) L[start + i] = 0.5f * (L[start + i] + tmp[i]);
         }
+        if (recallPhase != 0) applyRecallFade(L + start, R ? R + start : nullptr, len);
         cpuSmoothed = 0.95f * cpuSmoothed + 0.05f * (float) core.lastLoad;
         for (int e = 0; e < 3; ++e) levelHold[e] = std::max(levelHold[e], core.slots[e].peak);
     }
@@ -248,6 +254,97 @@ void MatterAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     // the GUI reads at 30 Hz: publish at most ~60 times per second whatever the host block size
     samplesSincePublish += n;
     if (samplesSincePublish >= (int) (sr / 60.0)) { samplesSincePublish = 0; publishVisualState(); outPeak = 0; }
+}
+
+// ---- glitch-free recall --------------------------------------------------------------------
+void MatterAudioProcessor::applyRecallFade(float* L, float* R, int n) {
+    const float step = 1.0f / (0.010f * (float) sr);          // 10 ms ramps
+    for (int i = 0; i < n; ++i) {
+        if (recallPhase == 1) recallGain = std::max(0.0f, recallGain - step);
+        else if (recallPhase == 2) recallGain = std::min(1.0f, recallGain + step);
+        L[i] *= recallGain; if (R) R[i] *= recallGain;
+    }
+    if (recallPhase == 1 && recallGain <= 0.0f && tryApplyRecall()) recallPhase = 2;   // silent: switch
+    else if (recallPhase == 2 && recallGain >= 1.0f) {
+        recallPhase = 0;
+        if (recallRequested.load() != appliedRecall.load()) recallPhase = 1;          // another recall arrived meanwhile
+    }
+}
+bool MatterAudioProcessor::tryApplyRecall() {
+    const uint32_t committed = recallCommitted.load(std::memory_order_acquire);
+    if (committed != recallRequested.load(std::memory_order_acquire)) return false;     // message thread still writing
+    std::unique_lock<std::mutex> lock(recallLock, std::try_to_lock);
+    if (!lock.owns_lock()) return false;                                                  // never wait on the audio thread
+    pushParameters(0);                                                                    // all values at once, no smoothing
+    if (pending.scenes)
+        for (int k = 0; k < GlobalMorph::kScenes; ++k) {
+            if (pending.valid[k]) core.morph.capture(k, pending.values[k], core.engineParamCount());
+            else core.morph.clear(k);
+        }
+    // seeds / initial conditions would make a running state recording or playback inexact: kept
+    // out while the recorder is busy (the parameters themselves are recorded as usual)
+    const int rs = recorder.currentState();
+    const bool recorderBusy = rs == REC_RECORDING || rs == REC_PLAYING || rs == REC_PAUSED || rs == REC_FINALIZING;
+    if (pending.seeds && !recorderBusy)
+        core.applyInitialConditions(pending.seedValues, pending.cells ? pending.cellValues : nullptr, pending.restartMath, pending.engineMask);
+    core.applyParamsNow();
+    pending.scenes = pending.seeds = pending.cells = pending.restartMath = false;
+    appliedRecall.store(committed, std::memory_order_release);
+    return true;
+}
+
+Values MatterAudioProcessor::captureValues() const {
+    Values v;
+    for (const auto& d : reg) {
+        auto it = paramByKey.find(d.key);
+        v[d.key] = it != paramByKey.end() ? it->second->convertFrom0to1(it->second->getValue()) : d.defV;
+    }
+    return v;
+}
+void MatterAudioProcessor::recallState(const Values& v, const RecallExtras* x) {
+    const uint32_t id = recallRequested.fetch_add(1) + 1;     // the audio thread starts fading out now
+    for (const auto& [k, value] : v) {
+        auto it = paramByKey.find(k);
+        if (it == paramByKey.end()) continue;
+        auto* p = it->second;
+        const float norm = p->convertTo0to1(value);
+        if (std::abs(p->getValue() - norm) > 1e-7f) { p->beginChangeGesture(); p->setValueNotifyingHost(norm); p->endChangeGesture(); }
+    }
+    {
+        std::lock_guard<std::mutex> lock(recallLock);
+        if (x) {
+            pending.scenes = x->scenes;
+            if (x->scenes)
+                for (int k = 0; k < GlobalMorph::kScenes; ++k) {
+                    pending.valid[k] = x->sceneValid[k];
+                    for (int i = 0; i < core.engineParamCount(); ++i) {
+                        const std::string key = paramKey(core.engineOfParam(i), core.engineParam(i).name);
+                        auto it = x->sceneValues[k].find(key);
+                        pending.values[k][i] = it != x->sceneValues[k].end() ? it->second : core.engineParam(i).defV;
+                    }
+                }
+            pending.seeds = x->seeds; pending.engineMask = x->engineMask; pending.restartMath = x->restartMath;
+            for (int e = 0; e < 3; ++e) pending.seedValues[e] = x->seedValues[e];
+            pending.cells = x->cells; std::memcpy(pending.cellValues, x->cellValues, 256);
+        }
+    }
+    recallCommitted.store(id, std::memory_order_release);
+    if (!isTimerRunning()) { /* no audio running yet (e.g. before prepareToPlay): applied at the first block */ }
+}
+void MatterAudioProcessor::fillScenes(Preset& p) const {
+    for (int k = 0; k < GlobalMorph::kScenes; ++k) {
+        p.sceneValid[k] = core.morph.hasScene(k);
+        p.scenes[(size_t) k].clear();
+        if (!p.sceneValid[k]) continue;
+        const float* v = core.morph.sceneValues(k);
+        for (int i = 0; i < core.engineParamCount(); ++i) p.scenes[(size_t) k][paramKey(core.engineOfParam(i), core.engineParam(i).name)] = v[i];
+    }
+}
+void MatterAudioProcessor::fillInitialConditions(Preset& p) const {
+    p.hasSeeds = true;
+    for (int e = 0; e < 3; ++e) p.seeds[e] = core.engineSeed(e);
+    p.cells.resize(256);
+    for (int i = 0; i < 256; ++i) p.cells[(size_t) i] = (char) ('0' + std::min<int>(4, core.organismE.ca.cells[(size_t) i]));
 }
 
 void MatterAudioProcessor::publishVisualState() {
@@ -320,6 +417,7 @@ void MatterAudioProcessor::publishVisualState() {
 void MatterAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
     state.setProperty("formatVersion", 2, nullptr);
+    state.setProperty("presetName", presets->presetName(), nullptr);
     // Global Morph scenes: stored by parameter id so they survive future parameter additions
     juce::ValueTree scenes("MorphScenes");
     for (int k = 0; k < GlobalMorph::kScenes; ++k) {
@@ -355,6 +453,7 @@ void MatterAudioProcessor::setStateInformation(const void* data, int sizeInBytes
                 t.valid[idx] = true;
             }
             tree.removeChild(scenes, nullptr);
+            presets->setPresetName(tree.getProperty("presetName", "Init").toString());
             apvts.replaceState(tree);
             pendingScenes = t;            // hosts restore state before (or between) process calls
             scenesPending.store(true);

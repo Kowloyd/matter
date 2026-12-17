@@ -133,7 +133,8 @@ void EngineColumn::update(const VisualState& s) {
 }
 
 // ------------------------------------------------------------------------------------ MasterColumn
-MasterColumn::MasterColumn(MatterAudioProcessor& p, std::function<void(float)> onZoom) : zoomCallback(std::move(onZoom)) {
+MasterColumn::MasterColumn(MatterAudioProcessor& p, std::function<void(float)> onZoom) : zoomCallback(std::move(onZoom)), presetStrip(p) {
+    addAndMakeVisible(presetStrip);
     addAndMakeVisible(vu); addAndMakeVisible(cpu);
     for (auto [id, lab] : {std::pair {"master", "MASTER"}, {"governor", "CPU GUARD"}, {"mpe", "MPE"}, {"bendrange", "BEND RANGE"}})
         addAndMakeVisible(controls.add(new ParamControl(p.apvts, id, lab, true)));
@@ -157,6 +158,8 @@ void MasterColumn::resized() {
     controls[3]->setBounds(r.removeFromTop(46));
     auto zr = r.removeFromBottom(46);
     zoom.setBounds(zr.withTrimmedTop(18).withHeight(20));
+    r.removeFromTop(10);
+    presetStrip.setBounds(r.reduced(2, 0));
 }
 void MasterColumn::paint(juce::Graphics& g) {
     auto r = getLocalBounds().toFloat();
@@ -371,7 +374,7 @@ void InteractionPage::update(const VisualState& s) {
 }
 
 void PageTabs::paint(juce::Graphics& g) {
-    static const char* names[kTabs] = {"ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "VISUALIZER", "RECORDER"};
+    static const char* names[kTabs] = {"ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "VISUALIZER", "RECORDER", "PRESETS"};
     const float w = (float) getWidth() / kTabs;
     for (int i = 0; i < kTabs; ++i) {
         auto r = juce::Rectangle<float>(i * w, 0, w, (float) getHeight()).reduced(3, 2);
@@ -382,8 +385,8 @@ void PageTabs::paint(juce::Graphics& g) {
         const juce::Point<float> lc {r.getX() + 12, r.getCentreY()};
         if (on) { g.setColour(col::amber.withAlpha(0.3f)); g.fillEllipse(lc.x - 7, lc.y - 7, 14, 14); }
         g.setColour(on ? col::amber : col::amberDim); g.fillEllipse(lc.x - 3.5f, lc.y - 3.5f, 7, 7);
-        g.setColour(on ? juce::Colour(0xff1c1e1f) : juce::Colour(0xff34383a)); g.setFont(font(9.5f));
-        g.drawText(names[i], r.withTrimmedLeft(20), juce::Justification::centredLeft);
+        g.setColour(on ? juce::Colour(0xff1c1e1f) : juce::Colour(0xff34383a)); g.setFont(font(10.0f));
+        g.drawText(names[i], r.withTrimmedLeft(22), juce::Justification::centredLeft);
     }
 }
 void PageTabs::mouseDown(const juce::MouseEvent& e) {
@@ -698,7 +701,7 @@ void TransportKey::paintButton(juce::Graphics& g, bool hover, bool down) {
             ink(p, false); break;
         case Text:
             g.setColour(juce::Colour(0xff222527));
-            g.setFont(font(std::min({13.0f, cap.getHeight() * 0.42f, (cap.getWidth() - 30.0f) / (0.72f * (float) std::max(7, getButtonText().length()))})));
+            g.setFont(font(std::min({13.0f, cap.getHeight() * 0.42f, (cap.getWidth() - 30.0f) / (0.72f * (float) std::max(5, getButtonText().length()))})));
             g.drawText(getButtonText(), cap.withTrimmedLeft(14), juce::Justification::centred); break;
     }
     if (sym != Text) {
@@ -1011,6 +1014,259 @@ void RecorderPage::update(const VisualState& s) {
     repaint(getLocalBounds().withTrimmedTop(36 + 150 + 4 + 300 + 8));
 }
 
+// ------------------------------------------------------------------------------------ preset UI
+void RowList::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    drawWindow(g, r, juce::Colour(0xff0f1213));
+    const int n = count ? count() : 0;
+    auto in = r.reduced(4, 4);
+    juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(in.toNearestInt());
+    for (int i = first; i < n; ++i) {
+        auto row = juce::Rectangle<float>(in.getX(), in.getY() + (i - first) * rowH, in.getWidth(), rowH);
+        if (row.getY() > in.getBottom()) break;
+        if (i == selected) { g.setColour(col::amber.withAlpha(0.16f)); g.fillRect(row); }
+        if (paintRow) paintRow(g, i, row.reduced(6, 0), i == selected);
+    }
+    if (n > (int) (in.getHeight() / rowH)) {   // scroll indicator
+        const float vis = in.getHeight() / rowH, h = in.getHeight() * vis / n;
+        g.setColour(col::silkDim.withAlpha(0.4f)); g.fillRoundedRectangle(in.getRight() - 3, in.getY() + in.getHeight() * first / n, 2.5f, h, 1.0f);
+    }
+}
+
+PresetStrip::PresetStrip(MatterAudioProcessor& p) : pm(p.presetManager()) {
+    for (auto* b : {&prev, &next, &a, &b, &rnd, &mut, &undo, &redo}) addAndMakeVisible(b);
+    prev.onClick = [this] { pm.step(-1); };
+    next.onClick = [this] { pm.step(1); };
+    a.onClick = [this] { pm.selectSlot(0); };
+    b.onClick = [this] { pm.selectSlot(1); };
+    rnd.onClick = [this] { pm.randomState(); };
+    mut.onClick = [this] { pm.mutate(); };
+    undo.onClick = [this] { pm.undo(); };
+    redo.onClick = [this] { pm.redo(); };
+    pm.addChangeListener(this);
+}
+PresetStrip::~PresetStrip() { pm.removeChangeListener(this); }
+void PresetStrip::resized() {
+    auto r = getLocalBounds();
+    r.removeFromTop(14 + 46 + 6);
+    auto row = [&](int h) { auto x = r.removeFromTop(h); r.removeFromTop(5); return x; };
+    auto r1 = row(24); prev.setBounds(r1.removeFromLeft(r1.getWidth() / 2).reduced(1, 0)); next.setBounds(r1.reduced(1, 0));
+    auto r2 = row(24); a.setBounds(r2.removeFromLeft(r2.getWidth() / 2).reduced(1, 0)); b.setBounds(r2.reduced(1, 0));
+    rnd.setBounds(row(24).reduced(1, 0));
+    mut.setBounds(row(24).reduced(1, 0));
+    auto r5 = row(22); undo.setBounds(r5.removeFromLeft(r5.getWidth() / 2).reduced(1, 0)); redo.setBounds(r5.reduced(1, 0));
+}
+void PresetStrip::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(col::silkDim); g.setFont(font(8.5f)); g.drawText("PRESET", r.withHeight(12), juce::Justification::centredLeft);
+    g.drawText(pm.activeSlot() == 0 ? "SLOT A" : "SLOT B", r.withHeight(12), juce::Justification::centredRight);
+    auto win = r.withTrimmedTop(14).withHeight(46);
+    drawWindow(g, win, juce::Colour(0xff0f0d0a));
+    g.setColour(col::amber); g.setFont(font(10.5f));
+    g.drawFittedText(pm.presetName().toUpperCase(), win.reduced(7, 5).toNearestInt(), juce::Justification::centred, 2, 0.8f);
+    drawGlass(g, win);
+    // A / B lamps
+    g.setColour(pm.activeSlot() == 0 ? col::amber : col::amberDim); g.fillEllipse((float) a.getRight() - 12, (float) a.getY() + 4, 6, 6);
+    g.setColour(pm.activeSlot() == 1 ? col::amber : col::amberDim); g.fillEllipse((float) b.getRight() - 12, (float) b.getY() + 4, 6, 6);
+}
+
+PresetsPage::PresetsPage(MatterAudioProcessor& p) : proc(p), pm(p.presetManager()) {
+    static const char* kinds[] = {"GLOBAL", "MATTER", "ORGANISM", "ENTROPY"};
+    for (int i = 0; i < 4; ++i) {
+        auto* k = kindKeys.add(new TransportKey(TransportKey::Text, kinds[i], i == 0 ? col::amber : engineColour(i - 1)));
+        k->onClick = [this, i] { kind = i - 1; list.selected = -1; refresh(); };
+        addAndMakeVisible(k);
+    }
+    static const char* sources[] = {"ALL", "FACTORY", "USER"};
+    for (int i = 0; i < 3; ++i) {
+        auto* k = sourceKeys.add(new TransportKey(TransportKey::Text, sources[i], col::kashmir));
+        k->onClick = [this, i] { source = i; list.selected = -1; refresh(); };
+        addAndMakeVisible(k);
+    }
+    static const char* systems[] = {"MATTER", "ORGANISM", "ENTROPY", "INTERACTION", "MATHEMATICS", "BEHAVIOUR"};
+    static const int sysGroup[] = {G_MATTER, G_ORGANISM, G_ENTROPY, G_INTERACTION, G_MATH, G_BEHAVIOUR};
+    for (int i = 0; i < 6; ++i) {
+        auto* k = freezeKeys.add(new TransportKey(TransportKey::Text, systems[i], col::petrolGlow));
+        k->onClick = [this, i] { const int g = sysGroup[i]; pm.scope.group[g] = !pm.scope.group[g]; refresh(); };
+        addAndMakeVisible(k);
+    }
+    for (int i = 0; i < PresetManager::kCaptureSlots; ++i) {
+        auto* c = captureKeys.add(new TransportKey(TransportKey::Text, "CAPTURE " + juce::String(i + 1), col::amber));
+        c->onClick = [this, i] { pm.capture(i); };
+        auto* r = recallKeys.add(new TransportKey(TransportKey::Text, "RECALL " + juce::String(i + 1), col::petrolGlow));
+        r->onClick = [this, i] { pm.recall(i); };
+        addAndMakeVisible(c); addAndMakeVisible(r);
+    }
+    for (auto* k : {&loadKey, &saveKey, &renameKey, &deleteKey, &randomKey, &mutateKey, &resetKey, &undoKey, &redoKey, &aKey, &bKey, &copyKey}) addAndMakeVisible(k);
+    for (auto* e : {&nameEdit, &categoryEdit, &seedEdit}) {
+        e->setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0f1213)); e->setColour(juce::TextEditor::textColourId, col::amber);
+        e->setColour(juce::TextEditor::outlineColourId, col::panelLine); e->setColour(juce::TextEditor::focusedOutlineColourId, col::amber);
+        e->setFont(font(12.0f, false)); addAndMakeVisible(e);
+    }
+    nameEdit.setTextToShowWhenEmpty("NAME", col::silkDim); categoryEdit.setTextToShowWhenEmpty("CATEGORY", col::silkDim);
+    seedEdit.setTextToShowWhenEmpty("SEED", col::silkDim); seedEdit.setInputRestrictions(10, "0123456789");
+    seedEdit.onReturnKey = [this] { const auto t = seedEdit.getText().getLargeIntValue(); if (t > 0) { pm.typedSeed = (uint64_t) t; pm.useTypedSeed = true; status = "NEXT RANDOM / MUTATE USES SEED " + juce::String(t); repaint(); } };
+    intensity.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); intensity.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    intensity.setRange(0.0, 1.0); intensity.setValue(pm.intensity, juce::dontSendNotification);
+    intensity.onValueChange = [this] { pm.intensity = (float) intensity.getValue(); repaint(); };
+    addAndMakeVisible(intensity);
+
+    list.rowH = 24;
+    list.count = [this] { return (int) shown.size(); };
+    list.paintRow = [this](juce::Graphics& g, int row, juce::Rectangle<float> r, bool sel) {
+        const auto& e = pm.all()[(size_t) shown[(size_t) row]];
+        const bool current = shown[(size_t) row] == pm.lastLoadedIndex();
+        g.setColour(current ? col::amber : sel ? col::silk : col::silk.withAlpha(0.85f)); g.setFont(font(11.0f, current));
+        g.drawText(juce::String(e.preset.name), r.withTrimmedRight(170), juce::Justification::centredLeft);
+        g.setColour(col::silkDim); g.setFont(font(9.0f, false));
+        g.drawText(juce::String(e.preset.category).toUpperCase(), r.withTrimmedLeft(r.getWidth() - 170).withWidth(100), juce::Justification::centredLeft);
+        g.setColour(e.preset.factory ? col::kashmir.brighter(0.3f) : col::petrolGlow);
+        g.drawText(e.preset.factory ? "FACTORY" : (e.preset.randomSeed ? "USER RND" : "USER"), r.withTrimmedLeft(r.getWidth() - 66), juce::Justification::centredRight);
+    };
+    list.onSelect = [this](int row) { const int i = shown[(size_t) row]; nameEdit.setText(pm.all()[(size_t) i].preset.name, false); categoryEdit.setText(pm.all()[(size_t) i].preset.category, false); repaint(); };
+    list.onDouble = [this](int row) { pm.load(shown[(size_t) row]); };
+    addAndMakeVisible(list);
+    loadKey.onClick = [this] { if (selectedEntry() >= 0) pm.load(selectedEntry()); };
+    saveKey.onClick = [this] {
+        juce::String err;
+        const bool overwrite = selectedEntry() >= 0 && !pm.all()[(size_t) selectedEntry()].preset.factory && pm.all()[(size_t) selectedEntry()].preset.name == nameEdit.getText().trim().toStdString();
+        status = pm.save(nameEdit.getText(), categoryEdit.getText(), kind, err, overwrite) ? "SAVED  " + nameEdit.getText().trim().toUpperCase() + "  (" + presetKindName(kind) + ")" : err;
+        refresh();
+    };
+    renameKey.onClick = [this] { juce::String err; status = pm.rename(selectedEntry(), nameEdit.getText(), err) ? "RENAMED" : err; refresh(); };
+    deleteKey.onClick = [this] {
+        const int i = selectedEntry(); if (i < 0) return;
+        if (pm.all()[(size_t) i].preset.factory) { status = "FACTORY PRESETS ARE READ-ONLY"; repaint(); return; }
+        const juce::String name = pm.all()[(size_t) i].preset.name;
+        auto opts = juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::WarningIcon).withTitle("Delete preset")
+                        .withMessage("Delete \"" + name + "\"? This removes the file.").withButton("Delete").withButton("Cancel").withAssociatedComponent(this);
+        juce::AlertWindow::showAsync(opts, [this, i, name, sp = juce::Component::SafePointer<PresetsPage>(this)](int result) {
+            if (!sp || result != 1) return;
+            juce::String err; status = pm.remove(i, err) ? "DELETED  " + name.toUpperCase() : err; list.selected = -1; refresh();
+        });
+    };
+    randomKey.onClick = [this] { pm.randomState(); };
+    mutateKey.onClick = [this] { pm.mutate(); };
+    resetKey.onClick = [this] { pm.reset(); };
+    undoKey.onClick = [this] { pm.undo(); };
+    redoKey.onClick = [this] { pm.redo(); };
+    aKey.onClick = [this] { pm.selectSlot(0); };
+    bKey.onClick = [this] { pm.selectSlot(1); };
+    copyKey.onClick = [this] { pm.copyActiveToOther(); status = pm.activeSlot() == 0 ? "A COPIED TO B" : "B COPIED TO A"; repaint(); };
+    historyList.rowH = 20;
+    historyList.count = [this] { return (int) pm.history.list().size(); };
+    historyList.paintRow = [this](juce::Graphics& g, int row, juce::Rectangle<float> r, bool) {
+        const bool cur = row == pm.history.position();
+        g.setColour(cur ? col::amber : row > pm.history.position() ? col::silkDim.withAlpha(0.6f) : col::silk); g.setFont(font(9.5f, cur));
+        g.drawText(juce::String(row + 1).paddedLeft('0', 2) + "   " + juce::String(pm.history.list()[(size_t) row].label), r, juce::Justification::centredLeft);
+    };
+    historyList.onSelect = [this](int row) { pm.jump(row); };
+    addAndMakeVisible(historyList);
+    pm.addChangeListener(this);
+    refresh();
+}
+PresetsPage::~PresetsPage() { pm.removeChangeListener(this); }
+void PresetsPage::refresh() {
+    shown = pm.filtered(kind, source);
+    if (list.selected >= (int) shown.size()) list.selected = -1;
+    for (int i = 0; i < 4; ++i) kindKeys[i]->setLamp(kind == i - 1 ? 1.0f : 0.0f);
+    for (int i = 0; i < 3; ++i) sourceKeys[i]->setLamp(source == i ? 1.0f : 0.0f);
+    static const int sysGroup[] = {G_MATTER, G_ORGANISM, G_ENTROPY, G_INTERACTION, G_MATH, G_BEHAVIOUR};
+    for (int i = 0; i < 6; ++i) freezeKeys[i]->setLamp(pm.scope.group[sysGroup[i]] ? 0.0f : 1.0f);   // lit = frozen
+    for (int i = 0; i < PresetManager::kCaptureSlots; ++i) recallKeys[i]->setLamp(pm.captured(i) ? 0.6f : 0.0f);
+    aKey.setLamp(pm.activeSlot() == 0 ? 1.0f : 0.0f); bKey.setLamp(pm.activeSlot() == 1 ? 1.0f : 0.0f);
+    if (pm.lastSeed) seedEdit.setText(juce::String((juce::int64) pm.lastSeed), false);
+    historyList.selected = pm.history.position(); historyList.ensureVisible(std::max(0, pm.history.position()));
+    list.repaint(); historyList.repaint(); repaint();
+}
+void PresetsPage::resized() {
+    auto r = getLocalBounds();
+    r.removeFromTop(36);
+    auto left = r.removeFromLeft(560).withTrimmedRight(10);
+    auto right = r;
+    // browser
+    auto kr = left.removeFromTop(34);
+    for (int i = 0; i < 4; ++i) kindKeys[i]->setBounds(kr.removeFromLeft(kr.getWidth() / (4 - i)).reduced(2, 1));
+    left.removeFromTop(6);
+    auto sr = left.removeFromTop(28);
+    for (int i = 0; i < 3; ++i) sourceKeys[i]->setBounds(sr.removeFromLeft(sr.getWidth() / (3 - i)).reduced(2, 1));
+    left.removeFromTop(8);
+    auto bottom = left.removeFromBottom(150);
+    list.setBounds(left);
+    bottom.removeFromTop(64);                                     // info plate (painted)
+    auto er = bottom.removeFromTop(30);
+    nameEdit.setBounds(er.removeFromLeft(er.getWidth() * 3 / 5).reduced(2, 2)); categoryEdit.setBounds(er.reduced(2, 2));
+    bottom.removeFromTop(6);
+    auto br = bottom.removeFromTop(34);
+    for (auto* k : {&loadKey, &saveKey, &renameKey, &deleteKey}) k->setBounds(br.removeFromLeft(br.getWidth() / (k == &loadKey ? 4 : k == &saveKey ? 3 : k == &renameKey ? 2 : 1)).reduced(2, 1));
+    // random / mutation panel
+    auto rp = right.removeFromTop(262).reduced(12, 30);
+    auto big = rp.removeFromTop(44);
+    randomKey.setBounds(big.removeFromLeft(big.getWidth() / 2).reduced(3, 0)); mutateKey.setBounds(big.reduced(3, 0));
+    rp.removeFromTop(8);
+    auto ir = rp.removeFromTop(78);
+    intensity.setBounds(ir.removeFromLeft(90).withSizeKeepingCentre(64, 64));
+    auto seedArea = ir.removeFromLeft(150).reduced(6, 20);
+    seedEdit.setBounds(seedArea.withHeight(26));
+    resetKey.setBounds(ir.reduced(6, 18));
+    rp.removeFromTop(18);
+    auto fr1 = rp.removeFromTop(30), fr2 = rp.withHeight(30).translated(0, 4);
+    for (int i = 0; i < 3; ++i) freezeKeys[i]->setBounds(fr1.removeFromLeft(fr1.getWidth() / (3 - i)).reduced(2, 1));
+    for (int i = 3; i < 6; ++i) freezeKeys[i]->setBounds(fr2.removeFromLeft(fr2.getWidth() / (6 - i)).reduced(2, 1));
+    // A/B + capture / recall
+    auto ab = right.removeFromTop(156).reduced(12, 26);
+    auto abr = ab.removeFromTop(30);
+    aKey.setBounds(abr.removeFromLeft(70).reduced(2, 0)); bKey.setBounds(abr.removeFromLeft(70).reduced(2, 0)); copyKey.setBounds(abr.removeFromLeft(140).reduced(2, 0));
+    ab.removeFromTop(8);
+    auto cr = ab.removeFromTop(28); ab.removeFromTop(6); auto rr = ab.removeFromTop(28);
+    for (int i = 0; i < 4; ++i) {
+        captureKeys[i]->setBounds(cr.removeFromLeft(cr.getWidth() / (4 - i)).reduced(2, 0));
+        recallKeys[i]->setBounds(rr.removeFromLeft(rr.getWidth() / (4 - i)).reduced(2, 0));
+    }
+    // history
+    auto hr = right.reduced(12, 0).withTrimmedTop(22);
+    auto ur = hr.removeFromBottom(32);
+    undoKey.setBounds(ur.removeFromLeft(ur.getWidth() / 2).reduced(2, 2)); redoKey.setBounds(ur.reduced(2, 2));
+    historyList.setBounds(hr.withTrimmedBottom(6));
+}
+void PresetsPage::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(col::silk); g.setFont(font(17.0f)); g.drawText("PRESETS", r.withHeight(28), juce::Justification::centredLeft);
+    g.setColour(col::silkDim); g.setFont(font(9.0f));
+    g.drawText("GLOBAL AND ENGINE LIBRARIES  /  RANDOM STATE AND MUTATION  /  A-B  /  HISTORY  /  RECALL IS CROSS-FADED (NO GLITCHES)", r.withHeight(28).withTrimmedLeft(110), juce::Justification::centredLeft);
+    // info plate under the list
+    const int i = selectedEntry() >= 0 ? selectedEntry() : -1;
+    auto info = juce::Rectangle<float>(0, (float) list.getBottom() + 4, 550, 58);
+    drawPlate(g, info);
+    g.setColour(col::silk); g.setFont(font(9.5f, false));
+    juce::String t;
+    if (status.isNotEmpty()) t = status;
+    else if (i >= 0) {
+        const auto& p = pm.all()[(size_t) i].preset;
+        t = juce::String(p.comment.empty() ? "-" : p.comment);
+        if (p.randomSeed) t << "   /   RANDOM #" << juce::String((juce::int64) p.randomSeed) << " (" << juce::String(p.randomScope).toUpperCase() << ")";
+        if (p.hasSeeds) t << "   /   SEEDS + INITIAL CONDITIONS STORED";
+    } else t = "DOUBLE-CLICK TO LOAD  /  SAVE STORES THE CURRENT STATE IN THE SELECTED LIBRARY (" + juce::String(presetKindName(kind)) + ")";
+    g.drawFittedText(t, info.reduced(14, 6).toNearestInt(), juce::Justification::centredLeft, 3);
+    // right panels
+    auto right = juce::Rectangle<float>(560, 36, r.getWidth() - 560, r.getHeight() - 36);
+    auto rp = right.removeFromTop(262);
+    drawPlate(g, rp.reduced(4, 2));
+    g.setColour(col::silk); g.setFont(font(11.0f)); g.drawText("RANDOM STATE / MUTATION", rp.reduced(16, 8).withHeight(16), juce::Justification::centredLeft);
+    g.setColour(col::silkDim); g.setFont(font(8.5f));
+    g.drawText("MUSICAL RULES + RELATIONSHIPS  /  REPEATABLE BY SEED", rp.reduced(16, 8).withHeight(16), juce::Justification::centredRight);
+    g.drawText("INTENSITY " + juce::String((int) std::lround(pm.intensity * 100)) + " %", intensity.getBounds().toFloat().translated(0, 34).withSizeKeepingCentre(90, 12), juce::Justification::centred);
+    g.drawText("SEED  (ENTER = REUSE)", seedEdit.getBounds().toFloat().translated(0, -14).withHeight(12), juce::Justification::centredLeft);
+    g.drawText("FREEZE  (LIT = KEPT AS IT IS)", freezeKeys[0]->getBounds().toFloat().translated(0, -14).withHeight(12), juce::Justification::centredLeft);
+    auto ab = right.removeFromTop(156);
+    drawPlate(g, ab.reduced(4, 2));
+    g.setColour(col::silk); g.setFont(font(11.0f)); g.drawText("A / B  +  CAPTURE / RECALL", ab.reduced(16, 6).withHeight(16), juce::Justification::centredLeft);
+    auto hist = right;
+    drawPlate(g, hist.reduced(4, 2));
+    g.setColour(col::silk); g.setFont(font(11.0f)); g.drawText("MUTATION HISTORY", hist.reduced(16, 4).withHeight(16), juce::Justification::centredLeft);
+    g.setColour(col::silkDim); g.setFont(font(8.5f)); g.drawText("CLICK A STEP TO GO BACK TO IT", hist.reduced(16, 4).withHeight(16), juce::Justification::centredRight);
+}
+
 // ------------------------------------------------------------------------------------ Editor
 static juce::Image makeTexture(int w, int h) {   // fine powder-coat grain, generated once
     juce::Image img(juce::Image::RGB, w, h, false);
@@ -1050,8 +1306,7 @@ void MatterAudioProcessorEditor::Content::paint(juce::Graphics& g) {
     g.setFont(font(30.0f));
     g.setColour(juce::Colours::white.withAlpha(0.55f)); g.drawText("MATTER", 37, 12, 300, 36, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff2a2d2f)); g.drawText("MATTER", 36, 11, 300, 36, juce::Justification::centredLeft);
-    g.setFont(font(10.0f)); g.setColour(juce::Colour(0xff3c4042));
-    g.drawText("EXPERIMENTAL GENERATIVE SYNTHESIZER", 186, 22, 320, 16, juce::Justification::centredLeft);
+
     // accent stripes (terracotta / petrol / kashmir) like instrument identification bands
     const juce::Colour bands[] = {col::terracotta, col::petrol, col::kashmir};
     for (int i = 0; i < 3; ++i) { g.setColour(bands[i]); g.fillRect((float) kW - 190.0f + i * 18.0f, 18.0f, 12.0f, 22.0f); }
@@ -1072,8 +1327,9 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     behaviourPage = std::make_unique<BehaviourPage>(p); content.addChildComponent(*behaviourPage);
     visualizerPage = std::make_unique<ui::VisualizerPage>(); content.addChildComponent(*visualizerPage);
     recorderPage = std::make_unique<RecorderPage>(p); content.addChildComponent(*recorderPage);
+    presetsPage = std::make_unique<PresetsPage>(p); content.addChildComponent(*presetsPage);
     content.addAndMakeVisible(tabs);
-    tabs.setBounds(424, 14, 578, 30);
+    tabs.setBounds(212, 14, 790, 30);
     tabs.onSelect = [this](int i) { showPage(i); };
     content.setBounds(0, 0, kW, kH);
     const int colW = 340, gap = 8, top = 68, h = kH - top - 10;
@@ -1084,6 +1340,7 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     behaviourPage->setBounds(interactionPage->getBounds());
     visualizerPage->setBounds(interactionPage->getBounds());
     recorderPage->setBounds(interactionPage->getBounds());
+    presetsPage->setBounds(interactionPage->getBounds());
     setResizable(true, true);
     setResizeLimits(kW / 2, kH / 2, kW * 3 / 2, kH * 3 / 2);
     getConstrainer()->setFixedAspectRatio((double) kW / kH);
@@ -1104,6 +1361,7 @@ void MatterAudioProcessorEditor::showPage(int page) {
     behaviourPage->setVisible(page == 3);
     visualizerPage->setVisible(page == 4);
     recorderPage->setVisible(page == 5);
+    presetsPage->setVisible(page == 6);
 }
 void MatterAudioProcessorEditor::timerCallback() {
     if (!proc.visual.read(state)) return;
@@ -1113,7 +1371,8 @@ void MatterAudioProcessorEditor::timerCallback() {
         case 2: mathPage->update(state); break;
         case 3: behaviourPage->update(state); break;
         case 4: visualizerPage->update(state); break;
-        default: recorderPage->update(state);
+        case 5: recorderPage->update(state); break;
+        default: break;   // PRESETS: updated by the preset manager's change messages
     }
     master->update(state);
 }

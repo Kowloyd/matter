@@ -77,6 +77,18 @@ public:
     // matrix cell and category, the current row shift (movement) and per-category counts.
     struct VizEvent { uint8_t x = 0, y = 0, cat = 0, source = 0; };   // source: 0 birth, 1 stochastic, 2 play, 3 routed, 4 frozen
     struct Viz { VizEvent ev[64]; uint64_t write = 0; int shift = 0; } viz;
+    // generative initial condition (presets): a new seed and a starting cell pattern (or, with
+    // none, a fresh random pattern from the seed). Sounding events and held notes continue.
+    void setInitialCondition(uint64_t newSeed, const uint8_t* cells) {
+        seed = newSeed; rng.reseed(seed);
+        ca.clear();
+        if (cells) for (int i = 0; i < W * H; ++i) ca.cells[(size_t) i] = cells[i] <= MUTATING ? cells[i] : 0;
+        else ca.randomise(rng, 0.3f);
+        rd.reset(rng); stagnant = 0;
+        // the generative process restarts too: scheduled (not yet sounding) events are dropped and
+        // the free clock / random walk start over, so the same preset evolves the same way
+        pendingCount = 0; freeCounter = 0; freePeriod = sr / 8.0f; walk.value = 0.5f;
+    }
     int frozenCountPublic() const { return frozenCount; }
     const auto& frozenCell(int i) const { return frozen[i]; }
     void vizEvent(int x, int y, int cat, int source) { auto& e = viz.ev[viz.write & 63]; e.x = (uint8_t) x; e.y = (uint8_t) y; e.cat = (uint8_t) cat; e.source = (uint8_t) source; ++viz.write; }
