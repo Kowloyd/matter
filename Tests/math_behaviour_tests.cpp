@@ -154,7 +154,7 @@ static void testGlobalMath() {
         bool ruler = true, tm = true, selfSim = true;
         for (uint64_t n = 0; n < 4096; ++n) {
             uint64_t m = n + 1; int v = 0; while (m % 2 == 0) { m /= 2; ++v; } ruler &= rulerValue(n) == v;
-            int p = __builtin_popcountll(n) & 1; tm &= thueMorse(n) == p;
+            int p = 0; for (uint64_t b = n; b; b &= b - 1) p ^= 1;   // parity of the set bits (portable popcount) tm &= thueMorse(n) == p;
             selfSim &= thueMorse(2 * n) == thueMorse(n) && thueMorse(2 * n + 1) == 1 - thueMorse(n);
         }
         std::string w = "0";                         // Fibonacci word by substitution 0 -> 01, 1 -> 0
