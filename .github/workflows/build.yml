@@ -113,9 +113,13 @@ jobs:
       - name: Hosted VST3 test
         shell: bash
         run: |
-          echo "host: ${{ steps.paths.outputs.host }}"; ls -la "$(dirname "${{ steps.paths.outputs.host }}")" || true
+          if [ -z "${{ steps.paths.outputs.host }}" ] || [ ! -f "${{ steps.paths.outputs.host }}" ]; then
+            echo "::error title=hosted test::executable not found: '${{ steps.paths.outputs.host }}'"
+            find build -maxdepth 3 -name "*_artefacts" | while read -r d; do echo "::error title=artefacts::$d: $(ls -R "$d" | head -c 600 | tr '\n' ' ')"; done
+            exit 1
+          fi
           if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
-          $RUN "${{ steps.paths.outputs.host }}" "${{ steps.paths.outputs.vst3 }}" 2>&1 | tee hosttest_log.txt; test ${PIPESTATUS[0]} -eq 0
+          bash .github/scripts/run.sh hosttest_log.txt $RUN "${{ steps.paths.outputs.host }}" "${{ steps.paths.outputs.vst3 }}"
 
       - name: GUI snapshots and plugin-level checks
         shell: bash
@@ -135,7 +139,7 @@ jobs:
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           sleep 3
           auval -a | grep -i matter || true
-          auval -strict -v aumu Mtr1 Mttr 2>&1 | tee auval_log.txt
+          bash .github/scripts/run.sh auval_log.txt auval -strict -v aumu Mtr1 Mttr
           grep -q "AU VALIDATION SUCCEEDED" auval_log.txt
 
       - name: pluginval
@@ -150,9 +154,9 @@ jobs:
           unzip -o -q pv.zip
           if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
           set -o pipefail
-          $RUN $BIN --strictness-level 5 --timeout-ms 900000 --validate "${{ steps.paths.outputs.vst3 }}" 2>&1 | tee pluginval_vst3_log.txt
+          bash .github/scripts/run.sh pluginval_vst3_log.txt $RUN $BIN --strictness-level 5 --timeout-ms 900000 --validate "${{ steps.paths.outputs.vst3 }}"
           if [ "$RUNNER_OS" = "macOS" ]; then
-            $BIN --strictness-level 5 --timeout-ms 900000 --validate ~/Library/Audio/Plug-Ins/Components/MATTER.component 2>&1 | tee pluginval_au_log.txt
+            bash .github/scripts/run.sh pluginval_au_log.txt $BIN --strictness-level 5 --timeout-ms 900000 --validate ~/Library/Audio/Plug-Ins/Components/MATTER.component
           fi
 
       - name: Summary (annotations)
