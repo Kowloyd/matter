@@ -232,9 +232,15 @@ int main(int argc, char** argv) {
         result("REGENERATE is itself deterministic (other block sizes)", firstDiff(h.out, c, h.out, c2, n) == n,
                fmt("first difference %llu; buses %llu/%llu/%llu", (unsigned long long) firstDiff(h.out, c, h.out, c2, n), (unsigned long long) firstDiff(h.bus[0], c, h.bus[0], c2, n),
                    (unsigned long long) firstDiff(h.bus[1], c, h.bus[1], c2, n), (unsigned long long) firstDiff(h.bus[2], c, h.bus[2], c2, n)));
-        // the first notes of the regenerated version start from silence: notes held before the recording are absent
-        result("REGENERATE starts from silence + recorded seeds", rms(h.out, c, 64) < rms(h.out, a, 64) || rms(h.out, a, 64) < 1e-4,
-               fmt("first frame rms %.5f vs original %.5f", rms(h.out, c, 64), rms(h.out, a, 64)));
+        // REGENERATE starts from a clean state: the voices that were already sounding when the
+        // recording began (2 s of playing) are absent; only the recorded notes start
+        const auto& o0 = h.rec.recording().obs.front();
+        const int origVoices = o0.voices[0] + o0.voices[1] + o0.voices[2];
+        h.rec.play(PlayMode::Regenerate); h.run((o0.sample + 64) / SR, 64);
+        int regenVoices = 0; for (int e = 0; e < 3; ++e) regenVoices += h.s->slots[(size_t) e].engine->activeVoices();
+        h.rec.stop(); h.run(0.05, 64);
+        result("REGENERATE starts from silence + recorded seeds", regenVoices < origVoices,
+               fmt("%d voices %.0f ms into the regenerated playback vs %d in the original (held notes absent)", regenVoices, 1000.0 * (o0.sample + 64) / SR, origVoices));
     }
 
     // ================================================================== 3. CPU governor decisions are replayed
