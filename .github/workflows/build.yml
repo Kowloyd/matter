@@ -72,7 +72,7 @@ jobs:
 
       - name: Build test suites
         shell: bash
-        run: cmake --build build --config $BUILD_TYPE --parallel 4 --target matter_proofs matter_interaction_tests matter_math_behaviour_tests matter_recording_tests matter_visualizer_tests matter_preset_tests matter_effects_tests
+        run: cmake --build build --config $BUILD_TYPE --parallel 4 --target matter_proofs matter_interaction_tests matter_math_behaviour_tests matter_recording_tests matter_visualizer_tests matter_preset_tests matter_effects_tests 2>&1 | tee test_build_log.txt; test ${PIPESTATUS[0]} -eq 0
 
       - name: DSP and system tests (ctest)
         shell: bash
@@ -157,12 +157,16 @@ jobs:
         if: always()
         shell: bash
         run: |
+          set +e +o pipefail
           for f in ctest_log.txt hosttest_log.txt snapshot_log.txt analysis_log.txt auval_log.txt pluginval_vst3_log.txt pluginval_au_log.txt; do
             [ -f "$f" ] || continue
             grep -hE "passed|SUCCEEDED|ALL TESTS PASSED|tests passed" "$f" | tail -3 | while read -r l; do echo "::notice title=${{ matrix.name }} $f::$l"; done
             grep -hE "^FAIL|FAILED|\*\*\* FAILED|error:" "$f" | head -8 | while read -r l; do echo "::error title=${{ matrix.name }} $f::$l"; done
           done
-          [ -f build_log.txt ] && grep -hE "error( C[0-9]+)?:" build_log.txt | head -8 | while read -r l; do echo "::error title=${{ matrix.name }} build::$l"; done || true
+          for b in build_log.txt test_build_log.txt; do
+            [ -f "$b" ] && grep -hE "error( C[0-9]+)?:|fatal error" "$b" | head -10 | while read -r l; do echo "::error title=${{ matrix.name }} $b::$l"; done
+          done
+          exit 0
 
       - name: Package
         if: success()

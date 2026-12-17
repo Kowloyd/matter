@@ -1,4 +1,5 @@
 // MATTER — Phase 8 tests: presets, Random State / Mutation, history.
+#include "TestConfig.h"
 #include "../Source/Presets/FactoryPresets.h"
 #include "../Source/Presets/StateGenerator.h"
 #include "../Source/Presets/SynthState.h"

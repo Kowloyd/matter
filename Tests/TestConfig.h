@@ -4,6 +4,25 @@
 #pragma once
 #include <cstdlib>
 #include <string>
+// everything the suites use, included explicitly (MSVC's standard headers include less transitively)
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
+#include <new>
+#include <numeric>
+#include <set>
+#include <vector>
 
 namespace matter_test {
 inline double cpuTolerance() {
