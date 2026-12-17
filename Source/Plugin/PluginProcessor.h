@@ -81,6 +81,7 @@ public:
     void fillScenes(Preset& p) const;               // Global Morph scenes of the current state
     void fillInitialConditions(Preset& p) const;    // engine seeds + ORGANISM cells of the current state
     PresetManager& presetManager() { return *presets; }
+    int editorPage = 0;                              // the editor reopens on the page it was closed on
     bool recallInProgress() const { return recallRequested.load() != appliedRecall.load(); }
 
     // test / tool access

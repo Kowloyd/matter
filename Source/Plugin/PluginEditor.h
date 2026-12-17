@@ -291,13 +291,43 @@ private:
     juce::String status;
 };
 
+// ---- MAIN page: the whole instrument at a glance -------------------------------------
+class MainEngineCard : public juce::Component {
+public:
+    MainEngineCard(MatterAudioProcessor& p, int engine);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+    std::function<void()> onOpen;
+    void mouseDown(const juce::MouseEvent& e) override { if (e.y < 44 && onOpen) onOpen(); }
+private:
+    int engine; float level = 0; bool on = true;
+    std::unique_ptr<juce::Component> view;
+    juce::OwnedArray<ParamControl> controls;
+    ui::DrumCounter voices;
+};
+class MainPage : public juce::Component {
+public:
+    MainPage(MatterAudioProcessor& p, std::function<void(int)> goTo);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+    void mouseDown(const juce::MouseEvent& e) override;
+private:
+    MatterAudioProcessor& proc; std::function<void(int)> go;
+    juce::OwnedArray<MainEngineCard> cards;
+    ui::CombinedOverview combined;
+    VisualState st;
+    struct Card { juce::Rectangle<float> r; int page; };
+    std::vector<Card> cardsArea;
+    juce::Rectangle<float> area(int i) const;
+};
+
 class PageTabs : public juce::Component {
 public:
     std::function<void(int)> onSelect;
     int current = 0;
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
-    static constexpr int kTabs = 8;
+    static constexpr int kTabs = 9;
 };
 
 class MatterAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer {
@@ -326,6 +356,8 @@ private:
     std::unique_ptr<RecorderPage> recorderPage;
     std::unique_ptr<PresetsPage> presetsPage;
     std::unique_ptr<EffectsPage> effectsPage;
+    std::unique_ptr<MainPage> mainPage;
+    juce::TooltipWindow tooltips {this, 700};
     PageTabs tabs;
     VisualState state;
 

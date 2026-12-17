@@ -25,6 +25,7 @@ public:
         std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
         auto* editor = dynamic_cast<matter::MatterAudioProcessorEditor*>(ed.get());
         editor->setSize((int) (1200 * scale), (int) (850 * scale));
+        editor->showPage(1);   // ENGINES first
 
         juce::AudioBuffer<float> buf(2, 512);
         const int notes[] = {43, 50, 55, 58, 62};
@@ -56,7 +57,7 @@ public:
         set("matter_material_a", 1); set("entropy_chaos", 0.95f);
         proc.captureScene(2);
         set("morph_morph_amount", 0.7f); set("morph_morph_position", 1.3f);
-        editor->showPage(1);
+        editor->showPage(2);
         for (int b = 0; b < 120; ++b) {
             juce::MidiBuffer midi;
             if (b == 0) for (int n : {45, 52, 57}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 100), 0);
@@ -67,7 +68,7 @@ public:
 
         // MATHEMATICS page: logistic map in its chaotic band, driving the engines
         set("math_algorithm", 1); set("math_iteration", 0.75f); set("math_complexity", 0.93f); set("math_depth", 0.6f); set("math_influence", 0.5f);
-        editor->showPage(2);
+        editor->showPage(3);
         for (int b = 0; b < 200; ++b) { juce::MidiBuffer m; proc.processBlock(buf, m); editor->refreshNow(); }
         save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_math.png"));
         set("math_algorithm", 0); set("math_iteration", 0.6f);
@@ -75,7 +76,7 @@ public:
         save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_math_lorenz.png"));
         // BEHAVIOUR page: collisions on MATTER + ENTROPY
         set("behaviour_on", 1); set("behaviour_type", 3); set("behaviour_rate", 0.5f); set("behaviour_depth", 0.8f); set("behaviour_target_organism", 0);
-        editor->showPage(3);
+        editor->showPage(4);
         for (int b = 0; b < 260; ++b) { juce::MidiBuffer m; proc.processBlock(buf, m); editor->refreshNow(); }
         save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_behaviour.png"));
 
@@ -86,7 +87,7 @@ public:
             set("organism_mode_0_gen_1_play", 0);
             set("interaction_m_o_event_on", 1); set("interaction_o_e_event_on", 1); set("interaction_e_m_audio_on", 1);
             set("math_algorithm", 0); set("math_depth", 0.5f);
-            editor->showPage(4);
+            editor->showPage(5);
             for (int b = 0; b < 260; ++b) {
                 juce::MidiBuffer midi;
                 if (b % 60 == 0) for (int n : {36 + (b / 60) * 2, 48, 55}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 110), 0);
@@ -101,7 +102,7 @@ public:
         // Also checks, at plugin level, that EXACT playback reproduces the recorded output bit for bit.
         {
             auto& R = proc.stateRecorder();
-            editor->showPage(6);
+            editor->showPage(7);
             std::map<uint64_t, float> live, played;
             auto block = [&](juce::MidiBuffer& m, std::map<uint64_t, float>* store) {
                 const uint64_t c0 = proc.synth().sampleClock();
@@ -144,7 +145,7 @@ public:
             for (const char* id : {"fx_filter_on", "fx_sat_on", "fx_dist_on", "fx_grain_on", "fx_delay_on", "fx_reverb_on", "fx_stereo_on"}) set(id, 1);
             set("fx_filter_low", 4); set("fx_filter_high", -4); set("fx_sat_drive", 14); set("fx_dist_mode", 1); set("fx_dist_drive", 20); set("fx_dist_mix", 0.3f);
             set("fx_grain_mix", 0.35f); set("fx_grain_pitch", 7); set("fx_delay_sync", 1); set("fx_delay_mix", 0.3f); set("fx_reverb_mix", 0.3f); set("fx_stereo_width", 1.4f);
-            editor->showPage(5);
+            editor->showPage(6);
             for (int b = 0; b < 200; ++b) {
                 juce::MidiBuffer midi;
                 if (b % 50 == 0) for (int n : {45, 52, 57, 64}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 110), 0);
@@ -221,11 +222,18 @@ public:
             pm.selectSlot(1); run(6); const auto b2 = proc.captureValues(); int bEq = 0; for (const auto& d : proc.registry()) bEq += std::abs(b2.at(d.key) - bState.at(d.key)) < 1e-4f;
             check(aEq == (int) proc.registry().size() && bEq == (int) proc.registry().size(), "A/B keeps two independent states", juce::String((int) pm.history.list().size()) + " history steps");
             pm.capture(0); pm.intensity = 0.8f; pm.mutate(); pm.mutate(); run(6);
-            editor->showPage(7); pm.dispatchPendingMessages(); run(4);
+            editor->showPage(8); pm.dispatchPendingMessages(); run(4);
             save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_presets.png"));
             tmp.deleteRecursively();
         }
 
+        // MAIN page with everything running
+        {
+            set("fx_reverb_on", 1); set("fx_delay_on", 1); set("behaviour_on", 1);
+            editor->showPage(0);
+            for (int b = 0; b < 160; ++b) { juce::MidiBuffer m; if (b % 40 == 0) for (int n : {43, 50, 55, 62}) m.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 100), 0); proc.processBlock(buf, m); editor->refreshNow(); }
+            save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_main.png"));
+        }
         // (the global presets above replaced the scenes: capture two again)
         proc.captureScene(0); { juce::MidiBuffer m; proc.processBlock(buf, m); }
         set("matter_morph", 0.9f); { juce::MidiBuffer m; proc.processBlock(buf, m); proc.processBlock(buf, m); }

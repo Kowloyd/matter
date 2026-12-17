@@ -374,7 +374,7 @@ void InteractionPage::update(const VisualState& s) {
 }
 
 void PageTabs::paint(juce::Graphics& g) {
-    static const char* names[kTabs] = {"ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "VISUALIZER", "EFFECTS", "RECORDER", "PRESETS"};
+    static const char* names[kTabs] = {"MAIN", "ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "VISUALIZER", "EFFECTS", "RECORDER", "PRESETS"};
     const float w = (float) getWidth() / kTabs;
     for (int i = 0; i < kTabs; ++i) {
         auto r = juce::Rectangle<float>(i * w, 0, w, (float) getHeight()).reduced(3, 2);
@@ -1014,6 +1014,171 @@ void RecorderPage::update(const VisualState& s) {
     repaint(getLocalBounds().withTrimmedTop(36 + 150 + 4 + 300 + 8));
 }
 
+// ------------------------------------------------------------------------------------ MAIN page
+MainEngineCard::MainEngineCard(MatterAudioProcessor& p, int e) : engine(e) {
+    const juce::String k = MatterAudioProcessor::engineKey(e);
+    for (auto [id, lab] : {std::pair {"_on", "ON"}, {"_volume", "VOLUME"}, {"_pan", "PAN"}, {"_mute", "MUTE"}})
+        addAndMakeVisible(controls.add(new ParamControl(p.apvts, k + id, lab, true)));
+    if (e == 0) view = std::make_unique<MatterModesView>();
+    if (e == 1) view = std::make_unique<OrganismMatrixView>();
+    if (e == 2) view = std::make_unique<EntropyScopeView>();
+    addAndMakeVisible(*view); addAndMakeVisible(voices);
+}
+void MainEngineCard::resized() {
+    auto r = getLocalBounds().reduced(10, 8);
+    auto head = r.removeFromTop(36);
+    voices.setBounds(head.removeFromRight(30).withSizeKeepingCentre(30, 20));
+    controls[0]->setBounds(head.removeFromRight(76));
+    r.removeFromTop(4);
+    view->setBounds(r.removeFromTop(166));
+    r.removeFromTop(6);
+    auto row = r.removeFromTop(74);
+    controls[1]->setBounds(row.removeFromLeft(70)); controls[2]->setBounds(row.removeFromLeft(70));
+    controls[3]->setBounds(row.removeFromLeft(96).withSizeKeepingCentre(96, 30));
+}
+void MainEngineCard::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    drawPlate(g, r);
+    static const char* sub[] = {"PHYSICAL MATERIAL SYNTHESIS", "GENERATIVE EVENT SYNTHESIS", "NONLINEAR & CHAOTIC SYNTHESIS"};
+    g.setColour(engineColour(engine)); g.fillRect(r.getX() + 10, r.getY() + 10, 4.0f, 26.0f);
+    g.setColour(col::silk); g.setFont(font(15.0f)); g.drawText(engineShort(engine), r.reduced(20, 8).withHeight(18), juce::Justification::topLeft);
+    g.setColour(col::silkDim); g.setFont(font(8.0f)); g.drawText(sub[engine], r.reduced(20, 8).withTrimmedTop(19).withHeight(11), juce::Justification::topLeft);
+    // output level bar beside the controls
+    auto bar = juce::Rectangle<float>(r.getRight() - 26, r.getBottom() - 86, 12, 74);
+    g.setColour(juce::Colour(0xff0a0c0d)); g.fillRect(bar);
+    const float v = juce::jlimit(0.0f, 1.0f, (20.0f * std::log10(std::max(level, 1e-5f)) + 60.0f) / 60.0f);
+    g.setColour(on ? engineColour(engine) : col::silkDim); g.fillRect(bar.withTrimmedTop(bar.getHeight() * (1 - v)));
+    g.setColour(col::silkDim); g.setFont(font(7.5f)); g.drawText("OUT", bar.translated(0, -12).withHeight(10).expanded(6, 0), juce::Justification::centred);
+}
+void MainEngineCard::update(const VisualState& s) {
+    level = std::max(s.level[engine], level * 0.85f); on = s.engineOn[engine];
+    voices.setValue(s.voices[engine]);
+    if (auto* m = dynamic_cast<MatterModesView*>(view.get())) m->update(s, on);
+    if (auto* o = dynamic_cast<OrganismMatrixView*>(view.get())) o->update(s, on);
+    if (auto* en = dynamic_cast<EntropyScopeView*>(view.get())) en->update(s, on);
+    repaint(getLocalBounds().withTrimmedTop(getHeight() - 100));
+}
+
+MainPage::MainPage(MatterAudioProcessor& p, std::function<void(int)> goTo) : proc(p), go(std::move(goTo)) {
+    for (int e = 0; e < 3; ++e) { auto* c = cards.add(new MainEngineCard(p, e)); c->onOpen = [this] { go(1); }; addAndMakeVisible(c); }
+    addAndMakeVisible(combined);
+    combined.setInterceptsMouseClicks(false, false);
+}
+// status cards: 0 MATHEMATICS, 1 BEHAVIOUR, 2 EFFECTS, 3 RECORDER, 4 PRESET, 5 SYSTEM
+juce::Rectangle<float> MainPage::area(int i) const {
+    const float top = 32 + 300 + 8;
+    const float rightX = 620 + 8, rightW = (float) getWidth() - rightX;
+    if (i < 2) return {rightX, top + i * 120.0f, rightW, 112};
+    const float y = top + 240 + 8, w = ((float) getWidth() - 24) / 4.0f;
+    return {(i - 2) * (w + 8), y, w, (float) getHeight() - y};
+}
+void MainPage::resized() {
+    auto r = getLocalBounds();
+    r.removeFromTop(32);
+    auto row = r.removeFromTop(300);
+    const int w = (row.getWidth() - 16) / 3;
+    for (int e = 0; e < 3; ++e) { cards[e]->setBounds(row.removeFromLeft(w)); row.removeFromLeft(8); }
+    combined.setBounds(0, 32 + 300 + 8, 620, 232);
+}
+void MainPage::mouseDown(const juce::MouseEvent& e) {
+    static const int pages[6] = {3, 4, 6, 7, 8, 5};
+    for (int i = 0; i < 6; ++i) if (area(i).contains(e.position)) { go(pages[i]); return; }
+    if (combined.getBounds().toFloat().contains(e.position)) go(2);
+}
+void MainPage::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(col::silk); g.setFont(font(17.0f)); g.drawText("MAIN", r.withHeight(28), juce::Justification::centredLeft);
+    g.setColour(col::silkDim); g.setFont(font(9.0f));
+    g.drawText("THE WHOLE INSTRUMENT AT A GLANCE  /  CLICK A PANEL TO OPEN ITS PAGE", r.withHeight(28).withTrimmedLeft(80), juce::Justification::centredLeft);
+    auto title = [&](juce::Rectangle<float> a, const juce::String& t, const juce::String& right = {}) {
+        drawPlate(g, a);
+        g.setColour(col::silk); g.setFont(font(11.0f)); g.drawText(t, a.reduced(12, 8).withHeight(14), juce::Justification::topLeft);
+        if (right.isNotEmpty()) { g.setColour(col::silkDim); g.setFont(font(8.5f)); g.drawText(right, a.reduced(12, 8).withHeight(14), juce::Justification::topRight); }
+        return a.reduced(12, 8).withTrimmedTop(20);
+    };
+    // MATHEMATICS
+    {
+        auto in = title(area(0), "MATHEMATICS", juce::String(globalAlgorithmName(st.gmAlgo)) + (st.gmFrozen ? "  /  FROZEN" : ""));
+        for (int c = 0; c < 3; ++c) {
+            auto lane = in.withTrimmedRight(110).withHeight(in.getHeight() / 3).translated(0, c * in.getHeight() / 3).reduced(0, 3);
+            g.setColour(juce::Colour(0xff0f1213)); g.fillRect(lane);
+            juce::Path p;
+            for (int i = 0; i < 128; ++i) { const float x = lane.getX() + lane.getWidth() * i / 127.0f, y = lane.getCentreY() - juce::jlimit(-1.0f, 1.0f, st.gmHist[c][i]) * lane.getHeight() * 0.45f; if (i) p.lineTo(x, y); else p.startNewSubPath(x, y); }
+            g.setColour(engineColour(c)); g.strokePath(p, juce::PathStrokeType(1.1f));
+        }
+        g.setColour(col::silkDim); g.setFont(font(8.5f));
+        g.drawText("DEPTH " + juce::String((int) std::lround(st.gmDepth * 100)) + " %", in.withTrimmedLeft(in.getWidth() - 100).withHeight(14), juce::Justification::centredRight);
+        g.drawText("EVENTS " + juce::String((juce::int64) (st.gmEvents[0] + st.gmEvents[1] + st.gmEvents[2])), in.withTrimmedLeft(in.getWidth() - 100).withTrimmedTop(18).withHeight(14), juce::Justification::centredRight);
+    }
+    // BEHAVIOUR
+    {
+        auto in = title(area(1), "BEHAVIOUR", st.bhOn ? juce::String(behaviourName(st.bhType)) : juce::String("OFF"));
+        const auto c = juce::Point<float>(in.getX() + 40, in.getCentreY()); const float rad = 30;
+        g.setColour(col::petrol.withAlpha(0.35f)); g.drawEllipse(c.x - rad, c.y - rad, 2 * rad, 2 * rad, 1.2f);
+        if (st.bhOn) { juce::Path arc; arc.addCentredArc(c.x, c.y, rad, rad, 0, 0, st.bhPhase * juce::MathConstants<float>::twoPi, true); g.setColour(col::amber); g.strokePath(arc, juce::PathStrokeType(4.0f)); }
+        auto lanes = in.withTrimmedLeft(90);
+        for (int e = 0; e < 3; ++e) {
+            auto lane = lanes.withHeight(lanes.getHeight() / 3).translated(0, e * lanes.getHeight() / 3).reduced(0, 3);
+            g.setColour(juce::Colour(0xff0f1213)); g.fillRect(lane);
+            if (!st.bhTarget[e]) continue;
+            juce::Path p;
+            for (int i = 0; i < 128; ++i) { const float x = lane.getX() + lane.getWidth() * i / 127.0f, y = lane.getCentreY() - juce::jlimit(-1.0f, 1.0f, st.bhHist[e][i]) * lane.getHeight() * 0.45f; if (i) p.lineTo(x, y); else p.startNewSubPath(x, y); }
+            g.setColour(engineColour(e)); g.strokePath(p, juce::PathStrokeType(1.1f));
+        }
+    }
+    // EFFECTS
+    {
+        auto in = title(area(2), "EFFECTS");
+        static const char* fx[] = {"MULTIBAND", "SATURATION", "DISTORTION", "GRANULAR", "DELAY", "REVERB", "STEREO"};
+        for (int i = 0; i < 7; ++i) {
+            auto row = in.withHeight(in.getHeight() / 7).translated(0, i * in.getHeight() / 7);
+            g.setColour(st.fxOn[i] ? col::amber : col::amberDim); g.fillEllipse(row.getX(), row.getCentreY() - 3, 6, 6);
+            g.setColour(st.fxOn[i] ? col::silk : col::silkDim); g.setFont(font(8.5f)); g.drawText(fx[i], row.withTrimmedLeft(12), juce::Justification::centredLeft);
+        }
+        const float grDb = -20.0f * std::log10(std::max(1e-4f, st.limGain));
+        g.setColour(grDb > 0.5f ? col::terracotta : col::silkDim); g.setFont(font(8.5f));
+        g.drawText("LIMITER " + (grDb > 0.05f ? "-" + juce::String(grDb, 1) + " dB" : juce::String("0 dB")), in, juce::Justification::bottomRight);
+    }
+    // RECORDER
+    {
+        static const char* names[] = {"IDLE", "RECORDING", "FINALISING", "READY", "PLAYING", "PAUSED"};
+        const int rs = juce::jlimit(0, 5, st.recState);
+        auto in = title(area(3), "STATE RECORDER", names[rs]);
+        const float sec = rs == REC_RECORDING ? st.recSeconds : (rs == REC_PLAYING || rs == REC_PAUSED) ? st.playSeconds : 0.0f;
+        g.setColour(rs == REC_RECORDING ? col::terracotta : rs == REC_PLAYING ? col::petrolGlow : col::amber);
+        g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 26.0f, juce::Font::bold)));
+        g.drawText(juce::String(sec, 2) + " s", in.withHeight(40), juce::Justification::centredLeft);
+        g.setColour(col::silkDim); g.setFont(font(8.5f));
+        int snaps = 0; for (bool b : st.recCaptured) snaps += b;
+        g.drawText((st.recLoop ? "LOOP  /  " : "") + juce::String(st.recFreeze ? "FROZEN  /  " : "") + juce::String(snaps) + " SNAPSHOTS", in.withTrimmedTop(46).withHeight(14), juce::Justification::centredLeft);
+    }
+    // PRESET
+    {
+        auto& pm = proc.presetManager();
+        auto in = title(area(4), "PRESET", pm.activeSlot() == 0 ? "SLOT A" : "SLOT B");
+        g.setColour(col::amber); g.setFont(font(14.0f));
+        g.drawFittedText(pm.presetName().toUpperCase(), in.withHeight(40).toNearestInt(), juce::Justification::centredLeft, 2);
+        g.setColour(col::silkDim); g.setFont(font(8.5f));
+        g.drawText(juce::String((int) pm.history.list().size()) + " HISTORY STEPS", in.withTrimmedTop(46).withHeight(14), juce::Justification::centredLeft);
+    }
+    // SYSTEM
+    {
+        auto in = title(area(5), "SYSTEM", "VISUALIZER >");
+        g.setColour(col::silk); g.setFont(font(9.0f, false));
+        const int voicesTotal = st.voices[0] + st.voices[1] + st.voices[2];
+        g.drawText("CPU  " + juce::String(st.cpu * 100.0f, 1) + " %", in.withHeight(16), juce::Justification::centredLeft);
+        g.drawText("VOICES  " + juce::String(voicesTotal), in.withTrimmedTop(18).withHeight(16), juce::Justification::centredLeft);
+        g.drawText("ORGANISM GEN  " + juce::String((juce::int64) st.generation), in.withTrimmedTop(36).withHeight(16), juce::Justification::centredLeft);
+        g.drawText(juce::String::fromUTF8("ENTROPY \xcf\x81  ") + juce::String(st.eRho, 1), in.withTrimmedTop(54).withHeight(16), juce::Justification::centredLeft);
+    }
+}
+void MainPage::update(const VisualState& s) {
+    st = s;
+    for (auto* c : cards) c->update(s);
+    combined.update(s);
+    for (int i = 0; i < 6; ++i) repaint(area(i).toNearestInt());
+}
+
 // ------------------------------------------------------------------------------------ EFFECTS page
 FxModule::FxModule(juce::AudioProcessorValueTreeState& a, const juce::String& t, const juce::String& sub, juce::Colour c, const juce::String& onId,
                    std::vector<std::pair<juce::String, juce::String>> controls, int columns, int displayHeight)
@@ -1471,7 +1636,7 @@ void MatterAudioProcessorEditor::Content::paint(juce::Graphics& g) {
 
     // accent stripes (terracotta / petrol / kashmir) like instrument identification bands
     const juce::Colour bands[] = {col::terracotta, col::petrol, col::kashmir};
-    for (int i = 0; i < 3; ++i) { g.setColour(bands[i]); g.fillRect((float) kW - 190.0f + i * 18.0f, 18.0f, 12.0f, 22.0f); }
+    for (int i = 0; i < 3; ++i) { g.setColour(bands[i]); g.fillRect((float) kW - 76.0f + i * 15.0f, 18.0f, 10.0f, 22.0f); }
 
 }
 
@@ -1491,8 +1656,9 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     recorderPage = std::make_unique<RecorderPage>(p); content.addChildComponent(*recorderPage);
     presetsPage = std::make_unique<PresetsPage>(p); content.addChildComponent(*presetsPage);
     effectsPage = std::make_unique<EffectsPage>(p); content.addChildComponent(*effectsPage);
+    mainPage = std::make_unique<MainPage>(p, [this](int pg) { showPage(pg); }); content.addChildComponent(*mainPage);
     content.addAndMakeVisible(tabs);
-    tabs.setBounds(212, 14, 790, 30);
+    tabs.setBounds(196, 14, 920, 30);
     tabs.onSelect = [this](int i) { showPage(i); };
     content.setBounds(0, 0, kW, kH);
     const int colW = 340, gap = 8, top = 68, h = kH - top - 10;
@@ -1505,10 +1671,12 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     recorderPage->setBounds(interactionPage->getBounds());
     presetsPage->setBounds(interactionPage->getBounds());
     effectsPage->setBounds(interactionPage->getBounds());
+    mainPage->setBounds(interactionPage->getBounds());
     setResizable(true, true);
     setResizeLimits(kW / 2, kH / 2, kW * 3 / 2, kH * 3 / 2);
     getConstrainer()->setFixedAspectRatio((double) kW / kH);
     setSize(kW, kH);
+    showPage(juce::jlimit(0, PageTabs::kTabs - 1, p.editorPage));
     startTimerHz(30);
 }
 MatterAudioProcessorEditor::~MatterAudioProcessorEditor() { stopTimer(); setLookAndFeel(nullptr); }
@@ -1518,26 +1686,29 @@ void MatterAudioProcessorEditor::resized() {
     content.setTransform(juce::AffineTransform::scale((float) getWidth() / (float) kW));
 }
 void MatterAudioProcessorEditor::showPage(int page) {
-    tabs.current = page; tabs.repaint();
-    for (auto& c : columns) c->setVisible(page == 0);
-    interactionPage->setVisible(page == 1);
-    mathPage->setVisible(page == 2);
-    behaviourPage->setVisible(page == 3);
-    visualizerPage->setVisible(page == 4);
-    effectsPage->setVisible(page == 5);
-    recorderPage->setVisible(page == 6);
-    presetsPage->setVisible(page == 7);
+    tabs.current = page; tabs.repaint(); proc.editorPage = page;
+    mainPage->setVisible(page == 0);
+    for (auto& c : columns) c->setVisible(page == 1);
+    interactionPage->setVisible(page == 2);
+    mathPage->setVisible(page == 3);
+    behaviourPage->setVisible(page == 4);
+    visualizerPage->setVisible(page == 5);
+    effectsPage->setVisible(page == 6);
+    recorderPage->setVisible(page == 7);
+    presetsPage->setVisible(page == 8);
+    if (page == 0) mainPage->repaint();
 }
 void MatterAudioProcessorEditor::timerCallback() {
     if (!proc.visual.read(state)) return;
     switch (tabs.current) {
-        case 0: for (auto& c : columns) c->update(state); break;
-        case 1: interactionPage->update(state); break;
-        case 2: mathPage->update(state); break;
-        case 3: behaviourPage->update(state); break;
-        case 4: visualizerPage->update(state); break;
-        case 5: effectsPage->update(state); break;
-        case 6: recorderPage->update(state); break;
+        case 0: mainPage->update(state); break;
+        case 1: for (auto& c : columns) c->update(state); break;
+        case 2: interactionPage->update(state); break;
+        case 3: mathPage->update(state); break;
+        case 4: behaviourPage->update(state); break;
+        case 5: visualizerPage->update(state); break;
+        case 6: effectsPage->update(state); break;
+        case 7: recorderPage->update(state); break;
         default: break;   // PRESETS: updated by the preset manager's change messages
     }
     master->update(state);

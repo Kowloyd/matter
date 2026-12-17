@@ -116,3 +116,10 @@ balance) -> FX OUTPUT -> master gain and limiter.
   non-finite value clears the effect states.
 * All effects OFF is an exact bypass. The effects are block-size independent and part of the
   state recording (EXACT playback stays bit-identical).
+
+## Pages
+
+MAIN (whole instrument at a glance; click a panel to open it) · ENGINES · INTERACTION ·
+MATHEMATICS · BEHAVIOUR · VISUALIZER · EFFECTS · RECORDER · PRESETS. The master column (level,
+CPU gauge, CPU guard, MPE, bend range, preset strip, zoom 50–150 %) is visible on every page;
+the editor reopens on the page it was closed on and knobs show their value while dragged.

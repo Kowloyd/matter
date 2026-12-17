@@ -405,10 +405,11 @@ public:
         auto in = r.reduced(10, 8);
         g.setColour(col::silk); g.setFont(font(12.0f)); g.drawText("COMBINED OVERVIEW", in.withHeight(16), juce::Justification::centredLeft);
         g.setColour(col::silkDim); g.setFont(font(8.5f));
-        g.drawText("ROUTE WIDTH = MODULATION  /  PARTICLES = ROUTED EVENTS  /  DASHED = AUDIO ROUTE  /  CENTRE = GLOBAL MATHEMATICS + BEHAVIOUR",
-                   in.withHeight(16).withTrimmedLeft(170), juce::Justification::centredLeft);
+        g.drawFittedText(in.getWidth() > 800 ? "ROUTE WIDTH = MODULATION  /  PARTICLES = ROUTED EVENTS  /  DASHED = AUDIO ROUTE  /  CENTRE = GLOBAL MATHEMATICS + BEHAVIOUR"
+                                             : "WIDTH = MODULATION  /  PARTICLES = EVENTS  /  DASHED = AUDIO",
+                         in.withHeight(16).withTrimmedLeft(170).toNearestInt(), juce::Justification::centredLeft, 1, 0.9f);
         in.removeFromTop(20);
-        auto graph = in.removeFromLeft(400);
+        auto graph = in.removeFromLeft(std::min(400.0f, in.getWidth() * 0.6f));
         drawWindow(g, graph, juce::Colour(0xff0c1011));
         drawGraph(g, graph.reduced(12));
         drawGlass(g, graph);
@@ -503,14 +504,16 @@ private:
         }
     }
     void drawTimeline(juce::Graphics& g, juce::Rectangle<float> a) {
-        viz::caption(g, a.withHeight(12), "SYNCHRONISED TIMELINE  /  LAST 6 s", "OUTPUT LEVEL  /  MODULATION OUTPUT (WHITE)  /  EVENTS");
+        if (a.getWidth() > 400) viz::caption(g, a.withHeight(12), "SYNCHRONISED TIMELINE  /  LAST 6 s", "OUTPUT LEVEL  /  MODULATION OUTPUT (WHITE)  /  EVENTS");
+        else viz::caption(g, a.withHeight(12), "TIMELINE  /  6 s");
         a.removeFromTop(14);
         const float laneH = a.getHeight() / 3.0f;
         for (int e = 0; e < 3; ++e) {
             auto lane = juce::Rectangle<float>(a.getX(), a.getY() + e * laneH, a.getWidth(), laneH).reduced(0, 3);
             const juce::Colour ec = viz::engineColour(e);
-            g.setColour(ec); g.setFont(font(8.0f)); g.drawText(viz::engineName(e), lane.withWidth(70), juce::Justification::centredLeft);
-            auto plot = lane.withTrimmedLeft(72);
+            const float labelW = a.getWidth() > 400 ? 72.0f : 16.0f;
+            g.setColour(ec); g.setFont(font(8.0f)); g.drawText(a.getWidth() > 400 ? juce::String(viz::engineName(e)) : juce::String(viz::engineName(e)).substring(0, 1), lane.withWidth(labelW - 2), juce::Justification::centredLeft);
+            auto plot = lane.withTrimmedLeft(labelW);
             g.setColour(juce::Colour(0xff141a1b)); g.fillRect(plot);
             const int N = History<180>::size; const float bw = plot.getWidth() / N;
             juce::Path area; area.startNewSubPath(plot.getX(), plot.getBottom());
