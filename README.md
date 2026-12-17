@@ -11,9 +11,12 @@ framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Stand
 | `Source/Engines` | `MatterEngine` (modal), `OrganismEngine` (CA + reaction–diffusion), `EntropyEngine` (Lorenz, logistic, Julia, FDN) |
 | `Source/Mathematics` | chaotic and generative systems |
 | `Source/Interaction` | Interaction Matrix (modulation / event / audio routing) and Global Morph |
+| `Source/Mathematics/GlobalMathematics.h` | Global Mathematics generator (6 algorithms, 3 control channels + events) |
+| `Source/Behaviour` | Behaviour module (REPEAT, DRIFT, MUTATE, COLLISION, BURST, DISSOLVE; DAW sync / free) |
+| `Source/Recording` | State Recorder: initial full-state snapshot + sample-stamped inputs, EXACT / REGENERATE playback, loop, pause, capture / recall, freeze, JSON export |
 | `Source/Plugin` | JUCE processor, editor, look-and-feel, visualizers, lock-free GUI state |
-| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests) |
-| `Tools` | `HostTest` (loads the built VST3 like a DAW, 26 tests), `Snapshot` (renders the GUI to PNG) |
+| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests) |
+| `Tools` | `HostTest` (loads the built VST3 like a DAW, 28 tests), `Snapshot` (renders the GUI to PNG) |
 
 ## Build
 
@@ -35,6 +38,26 @@ and export the same `JUCE_USE_*=0` flags in `CXXFLAGS` (juceaide is built in a s
 ```
 g++ -std=c++17 -O3 -march=native -o build_proofs Tests/proofs.cpp && ./build_proofs Tests/out
 g++ -std=c++17 -O3 -march=native -o build_itests Tests/interaction_tests.cpp && ./build_itests Tests/out
+g++ -std=c++17 -O3 -march=native -o build_mbtests Tests/math_behaviour_tests.cpp && ./build_mbtests Tests/out
+g++ -std=c++17 -O3 -march=native -o build_rtests Tests/recording_tests.cpp && ./build_rtests Tests/out/recording_results.tsv
 python3 Tests/analysis.py Tests/out
 build/MatterHostTest_artefacts/Release/MatterHostTest build/MATTER_artefacts/Release/VST3/MATTER.vst3
 ```
+
+## State recording
+
+The core is deterministic and independent of the host's block size, so a recording is the
+complete system state at the first sample plus every input with its exact sample position:
+MIDI per engine, effective parameter values after Global Morph, routing / mathematics /
+behaviour parameters, mixer, host transport, CPU-governor decisions, FREEZE, and each engine's
+incoming modulation, events and routed audio. Observations (CA matrix, reaction–diffusion field,
+Lorenz / logistic / Julia state, Global Mathematics, Behaviour, Morph, route modulation, voices)
+are logged at ~94 Hz for export and display.
+
+* **EXACT** restores the snapshot and replays every input: the output is bit-identical to the
+  recording, for any host buffer size (tested at plugin level as well).
+* **REGENERATE** starts from the recorded seeds and initial parameters and replays only MIDI,
+  parameters, mixer and transport; generative events, chaos and interactions evolve again.
+* One engine can be recorded and played back while the other two keep playing live.
+* The audio thread never allocates or blocks: snapshot memory is reserved in `prepareToPlay`,
+  records go through lock-free rings and are collected by a message-thread timer.

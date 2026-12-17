@@ -1,0 +1,32 @@
+P6	LORENZ: bounded, alive, produces events	PASS	60 s at full iteration/complexity: all outputs finite in [-1,1]; mean std 0.456; events 2497 / 3933 / 1364
+P6	LOGISTIC MAP: bounded, alive, produces events	PASS	60 s at full iteration/complexity: all outputs finite in [-1,1]; mean std 0.702; events 3095 / 3095 / 3095
+P6	FRACTAL SEQUENCE: bounded, alive, produces events	PASS	60 s at full iteration/complexity: all outputs finite in [-1,1]; mean std 0.491; events 6000 / 6007 / 4579
+P6	RANDOM WALK: bounded, alive, produces events	PASS	60 s at full iteration/complexity: all outputs finite in [-1,1]; mean std 0.576; events 1392 / 1444 / 1462
+P6	REACTION-DIFFUSION: bounded, alive, produces events	PASS	60 s at full iteration/complexity: all outputs finite in [-1,1]; mean std 0.645; events 171 / 171 / 171
+P6	CELLULAR AUTOMATA: bounded, alive, produces events	PASS	60 s at full iteration/complexity: all outputs finite in [-1,1]; mean std 0.192; events 527 / 475 / 482
+P6	deterministic per SEED; RESET restarts exactly	PASS	LORENZ det/seed/reset  LOGISTIC MAP det/seed/reset  FRACTAL SEQUENCE det/seed/reset  RANDOM WALK det/seed/reset  REACTION-DIFFUSION det/seed/reset  CELLULAR AUTOMATA det/seed/reset  
+P6	FREEZE holds outputs, stops events, resumes	PASS	2000 frozen frames: outputs constant, 0 events; after release std 0.434
+P6	LORENZ: COMPLEXITY moves rho across the chaos threshold	PASS	late std of x: rho 20 -> 0.0000 (fixed point), rho 45 -> 0.509 (chaotic)
+P6	LOGISTIC MAP: exact 3-voice canon + regimes	PASS	5334 iterations checked: ch1 = ch0[n-1], ch2 = ch0[n-2] exactly; r=2.90: 1 values; r=3.23: 2 values; r=4.00: 2625 values; 
+P6	FRACTAL SEQUENCE: ruler, Thue–Morse, Fibonacci word exact	PASS	4096 terms each: ruler = 2-adic valuation of n+1: yes; Thue–Morse = popcount parity: yes, t(2n)=t(n), t(2n+1)=1-t(n): yes; Fibonacci word = substitution 0->01,1->0 (same symbols): yes
+P6	RANDOM WALK: COMPLEXITY = coupling between walkers	PASS	step correlation MATTER/ORGANISM walker: -0.02 / 0.33 / 0.55 at COMPLEXITY 0 / 0.5 / 0.9
+P6	REACTION-DIFFUSION / CELLULAR AUTOMATA: COMPLEXITY selects regime	PASS	RD c=0.0 mean 0.921; RD c=0.4 mean 0.993; RD c=0.7 mean -0.280; RD c=1.0 mean -0.161; CA c=0.0 mean -0.578; CA c=0.4 mean -0.820; CA c=0.7 mean -0.759; CA c=1.0 mean 0.931; 
+P6	ITERATION raises the event rate (30 s, 0.2/0.5/0.8)	PASS	LORENZ [6 129 1000 ] LOGISTIC MAP [18 162 1299 ] FRACTAL SEQUENCE [33 262 2081 ] RANDOM WALK [3 41 256 ] REACTION-DIFFUSION [3 9 63 ] CELLULAR AUTOMATA [70 425 3187 ] 
+P6	DEPTH (modulation) and INFLUENCE (events) reach all engines	PASS	LORENZ: DEPTH 65%, INFLUENCE 92% (29 trig); LOGISTIC MAP: DEPTH 67%, INFLUENCE 93% (74 trig); FRACTAL SEQUENCE: DEPTH 58%, INFLUENCE 95% (69 trig); RANDOM WALK: DEPTH 34%, INFLUENCE 23% (4 trig); REACTION-DIFFUSION: DEPTH 69%, INFLUENCE 83% (3 trig); CELLULAR AUTOMATA: DEPTH 38%, INFLUENCE 97% (158 trig); DEPTH/INFLUENCE 0 -> nothing reaches the engines
+P6	REPEAT: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 81% ORGANISM 89% ENTROPY 99% / untargeted engines bit-identical in every combination
+P6	DRIFT: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 39% ORGANISM 69% ENTROPY 98% / untargeted engines bit-identical in every combination
+P6	MUTATE: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 67% ORGANISM 70% ENTROPY 84% / untargeted engines bit-identical in every combination
+P6	COLLISION: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 89% ORGANISM 92% ENTROPY 100% / untargeted engines bit-identical in every combination
+P6	BURST: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 98% ORGANISM 91% ENTROPY 82% / untargeted engines bit-identical in every combination
+P6	DISSOLVE: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 22% ORGANISM 27% ENTROPY 99% / untargeted engines bit-identical in every combination
+P6	REPEAT: identical motif every period	PASS	4 triggers per period, period 1969.9 frames, max timing deviation 0.9 frames; contour difference between cycles 0.001
+P6	DRIFT: smooth continuous wander, no events	PASS	std 0.69 over 60 s, largest frame-to-frame change 0.002, triggers 0
+P6	MUTATE: jumps at period boundaries	PASS	11 periods; change within 15 % of a boundary 9.41 vs rest of period 0.548; struck events 11
+P6	COLLISION: irregular collisions (golden-ratio speeds)	PASS	74 collisions in 60 s, interval coefficient of variation 0.37
+P6	BURST: 2..12 triggers per period, 25 ms apart	PASS	DEPTH 0.0: 2.0 triggers/period (design 2), spacing 18 frames; DEPTH 0.5: 7.0 triggers/period (design 7), spacing 18 frames; DEPTH 1.0: 12.0 triggers/period (design 12), spacing 18 frames; 
+P6	DISSOLVE: ORGANISM thins out through each period	PASS	3 periods of 5.62 s: level in first part 0.0181, last part 0.0001 (density and energy pulled down)
+P6	DAW SYNC: periods start on bar lines (120 BPM, 1 bar)	PASS	5 bar starts in 9 s, max offset from the bar line 1.33 ms
+P6	DAW SYNC follows tempo (1/4 notes, 4 s)	PASS	90 BPM: 6 periods (expect 6), 180 BPM: 12 (expect 12)
+P6	GM + BEHAVIOUR + all 18 routes at maximum: stable	PASS	output peak 0.891, NaN 0; RMS 6 s after release 4.70e-01 (behaviour keeps striking by design)
+P6	deterministic with GM, behaviour and routing	PASS	3 s, sample by sample
+P6	CPU, 96 voices, 48 kHz	PASS	engines only 37.7 %; + GM (reaction-diffusion, max speed) + behaviour + all routes 44.5 % of one core

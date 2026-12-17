@@ -217,6 +217,9 @@ static void proof1() {
         auto run = [&](double pert) {
             MatterSynth s; solo(s, 2); s.prepare(SR, 256); s.setSeed(11);
             s.entropyE.chaos = chaosV; s.entropyE.icPerturb = pert; s.entropyE.turbulence = 0;
+            // isolate the Lorenz generator: the Julia modulator is a fractal (discontinuous) map and is
+            // itself sensitive to its input near the set boundary, so it is switched off here
+            s.entropyE.fractalDepth = 0; s.entropyE.evolution = 0;
             return render(s, chord({45}, 0.0, 0), 2.0, SR);
         };
         auto a = run(0.0), b = run(1e-9);
@@ -236,7 +239,7 @@ static void proof1() {
                    fmt("CHAOS=1: difference grew from %.1e to %.1e (x%.0e) -> chaotic generator drives the audio", first, maxd, maxd / first));
         else
             result("P1", "ENTROPY: same test at CHAOS=0 stays tiny", maxd < 1e-4,
-                   fmt("CHAOS=0 (rho=14, stable fixed point): max difference %.1e", maxd));
+                   fmt("CHAOS=0 (rho=14, stable fixed point), Julia modulator off: max difference %.1e", maxd));
     }
     { // determinism: identical seed -> bit-identical output
         auto run = [&]() { MatterSynth s; s.prepare(SR, 256); s.setSeed(1234); s.organismE.playMode = 0;

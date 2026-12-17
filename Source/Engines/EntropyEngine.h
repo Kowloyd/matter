@@ -81,7 +81,10 @@ public:
         global.setState(0.1, 0.0, 0.0);
         std::fill(delayMem.begin(), delayMem.end(), 0.0f);
         for (int i = 0; i < kMaxVoices; ++i) { voices[i] = Voice {}; voices[i].dc.setup(sr); }
+        subPos = 0;
         for (auto& s : alloc.slots) s = VoiceSlot {};
+        alloc.clock = 0; expr.clearPerformance();
+        scopeTick = 0; lobe = 0; kickStrength = 0; kickAge = 1e9f; scopeVoice = -1; scopeWrite = 0;
     }
     int activeVoices() const override { return alloc.activeCount(); }
     uint64_t voiceSteals() const override { return alloc.steals; }
@@ -121,16 +124,27 @@ public:
                     l.x = -l.x * (0.5 + 0.5 * io.triggerStrength) + 3.0 * io.triggerStrength * rng.bi();
                     l.y = -l.y;
                 }
+        // control-rate clock (32 samples) on absolute sample time -> block-size independent
         int done = 0;
         while (done < n) {
-            const int len = std::min(kSub, n - done);
-            // optional shared global chaotic system (slow, 1 Lorenz step per sub-block)
-            global.rho = 24.0 + 20.0 * chaos;
-            global.step(0.004 + 0.02 * evolution);
+            if (subPos == 0) {
+                // optional shared global chaotic system (slow, 1 Lorenz step per sub-block)
+                global.rho = 24.0 + 20.0 * chaos;
+                global.step(0.004 + 0.02 * evolution);
+                for (int i = 0; i < kMaxVoices; ++i) if (alloc.slots[i].active) prepareVoice(i);
+            }
+            const int len = std::min(kSub - subPos, n - done);
             const float* ain = io.audioIn ? io.audioIn + done : nullptr;
             for (int i = 0; i < kMaxVoices; ++i)
-                if (alloc.slots[i].active) renderVoice(i, L + done, R + done, len, ain);
-            done += len;
+                if (alloc.slots[i].active) {
+                    if (!voices[i].prepared) prepareVoice(i);
+                    renderSamples(i, L + done, R + done, len, ain);
+                }
+            done += len; subPos += len;
+            if (subPos == kSub) {
+                subPos = 0;
+                for (int i = 0; i < kMaxVoices; ++i) if (alloc.slots[i].active) finishVoice(i);
+            }
         }
         // modulation output: Lorenz x of the newest voice (0..1); 0 when silent
         if (scopeVoice >= 0 && alloc.slots[scopeVoice].active)
@@ -146,14 +160,19 @@ private:
     uint32_t scopeTick = 0; int lobe = 0; float kickStrength = 0, kickAge = 1e9f;
     std::vector<float> delayMem; int maxDelay = 4096;
 
+    struct Ctl { float f = 220, CH = 0, TU = 0, fold = 1, pmIndex = 0; int nOsc = 1; float logiRate = 2, dt = 0.001f, atk = 0.99f, rel = 0.999f,
+                 fbAmt = 0, fb = 0, period = 200, pl = 0.7f, pr = 0.7f, w1 = 0.5f, w2 = 0.5f; };
+    int subPos = 0;
     struct Voice {
         Lorenz lor; LogisticMap logi; RandomWalk rw1, rw2;
         float ph[3] {}, prev[3] {};
         int writePos = 0;
         float f0 = 220, vel = 0, env = 0, polyPressure = 0, logiPhase = 0, logiVal = 0.5f, logiSmooth = 0.5f;
         float julia = 0, pan = 0.5f, w1s = 0.5f, w2s = 0.5f;
-        int channel = 0; bool released = false, shed = false;
+        int channel = 0; bool released = false, shed = false, prepared = false;
         DCBlocker dc;
+        Rng rng {1};
+        Ctl ctl;
     };
     std::array<Voice, kMaxVoices> voices;
 
@@ -162,7 +181,9 @@ private:
     void startVoice(int i, int note, int ch, float vel, bool legato) {
         Voice& v = voices[i];
         v.f0 = midiToHz((float) note); v.channel = ch; v.vel = vel; v.released = false; v.shed = false; v.polyPressure = 0;
+        v.prepared = false;
         if (legato) return; // mono legato: keep the chaotic state evolving, only re-pitch
+        v.rng.reseed(rng.next() | ((uint64_t) rng.next() << 32));
         // deterministic but distinct initial conditions per note/voice
         v.lor.setState(0.1 + 0.01 * rng.bi() + icPerturb, 0.1 * rng.bi(), 20.0 + rng.bi());
         v.logi.x = 0.2 + 0.6 * rng.uni();
@@ -173,8 +194,10 @@ private:
         std::fill(delayMem.begin() + (size_t) i * 4 * maxDelay, delayMem.begin() + (size_t) (i + 1) * 4 * maxDelay, 0.0f);
     }
 
-    void renderVoice(int vi, float* L, float* R, int len, const float* ain) {
+    void prepareVoice(int vi) {
         Voice& v = voices[vi];
+        v.prepared = true;
+        auto& c = v.ctl;
         const int ch = expr.chan(v.channel);
         const float bend = std::exp2(expr.bend[ch] * expr.bendRangeSemis / 12.0f);
         const float press = std::max(expr.pressure[ch], v.polyPressure);       // pressure -> chaos & turbulence
@@ -188,14 +211,14 @@ private:
         v.lor.rho = 14.0 + 32.0 * CH;            // < 24.74 stable fixed point, above: chaotic
         v.logi.r = 2.8 + 1.2 * CH;               // 2.8 stable .. 3.0 period-2 .. 3.57+ chaos .. 4.0
         v.rw1.step = v.rw2.step = 0.001f + 0.03f * evolution; v.rw1.pull = v.rw2.pull = 0.2f;
-        const float w1 = v.rw1.update(rng), w2 = v.rw2.update(rng);
+        const float w1 = io.freeze ? c.w1 : v.rw1.update(v.rng), w2 = io.freeze ? c.w2 : v.rw2.update(v.rng);   // FREEZE holds the walks
         // EVOLUTION: the random walks slowly drift Lorenz sigma (8..12) and the network ratios
         v.lor.sigma = 10.0 + 4.0 * (v.w2s - 0.5);
         Julia J; J.maxIter = 4 + (int) (FD * 60.0f);
         const double* src = sharedChaos >= 0.5f ? &global.x : &v.lor.x;
         J.cr = -0.745f + 0.12f * evolution * (float) (src[0] / 25.0);
         J.ci = 0.113f + 0.12f * evolution * (float) (src[1] / 25.0);
-        v.julia = J.evaluate((w1 - 0.5f) * 1.6f, (w2 - 0.5f) * 1.6f);
+        if (!io.freeze) v.julia = J.evaluate((w1 - 0.5f) * 1.6f, (w2 - 0.5f) * 1.6f);
         lastJulia = v.julia;
         const float fold = 1.0f + FD * 3.0f * v.julia;
         const float pmIndex = (0.3f + 2.5f * complexity) * (0.5f + v.julia * FD);
@@ -208,12 +231,21 @@ private:
         const float fb = 0.97f * fbAmt;
         const float period = sr / f;
         const float pl = std::sqrt(1.0f - v.pan), pr = std::sqrt(v.pan);
+        c = Ctl {f, CH, TU, fold, pmIndex, nOsc, logiRate, dt, atk, rel, fbAmt, fb, period, pl, pr, w1, w2};
+    }
+
+    void renderSamples(int vi, float* L, float* R, int len, const float* ain) {
+        Voice& v = voices[vi];
+        const Ctl& c = v.ctl;
+        const float f = c.f, CH = c.CH, TU = c.TU, fold = c.fold, pmIndex = c.pmIndex, logiRate = c.logiRate, dt = c.dt;
+        const float atk = c.atk, rel = c.rel, fbAmt = c.fbAmt, fb = c.fb, period = c.period, pl = c.pl, pr = c.pr, w1 = c.w1, w2 = c.w2;
+        const int nOsc = c.nOsc;
         float* dl = delayMem.data() + (size_t) vi * 4 * maxDelay;
         const int mask = maxDelay - 1;
 
         for (int n = 0; n < len; ++n) {
             // logistic map: sample & hold at the DENSITY rate, lightly smoothed (no clicks)
-            v.logiPhase += logiRate / sr;
+            if (!io.freeze) v.logiPhase += logiRate / sr;   // FREEZE holds the logistic stepping
             if (v.logiPhase >= 1.0f) { v.logiPhase -= 1.0f; v.logiVal = (float) v.logi.iterate(); }
             v.logiSmooth += 0.05f * (v.logiVal - v.logiSmooth);   // ~0.4 ms de-click
             v.w1s += 0.002f * (w1 - v.w1s); v.w2s += 0.002f * (w2 - v.w2s);
@@ -240,7 +272,7 @@ private:
             // bidirectional coupling: network drives Lorenz x
             v.lor.x += couplingP * osc * dt * 15.0;
             // turbulence: stochastic forcing
-            const float noise = rng.bi();
+            const float noise = v.rng.bi();
             v.lor.y += TU * noise * std::sqrt(dt) * 8.0;
 
             const float cm = 0.15f + 0.6f * CH;
@@ -297,6 +329,10 @@ private:
                 scopeWrite = (scopeWrite + 1) % kScope;
             }
         }
+    }
+
+    void finishVoice(int vi) {
+        Voice& v = voices[vi];
         lastLorenz[0] = v.lor.x; lastLorenz[1] = v.lor.y; lastLorenz[2] = v.lor.z;
         alloc.slots[vi].level = v.env * v.vel;
         if (v.released && v.env < 1e-4f) alloc.slots[vi].active = false;

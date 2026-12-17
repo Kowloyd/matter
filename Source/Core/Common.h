@@ -70,6 +70,7 @@ struct ExpressionState {
     bool mpe = false;
     bool sustain = false;
     int chan(int c) const { return mpe ? c : 0; }
+    void clearPerformance() { bend.fill(0); pressure.fill(0); timbre.fill(0); sustain = false; }   // keeps MPE / bend range
     void apply(const MidiEvent& e) {
         const int c = mpe ? e.channel : 0;
         switch (e.type) {
@@ -99,6 +100,11 @@ template <int N>
 struct ParamList {
     std::array<ParamInfo, N> items {};
     int count = 0;
+    ParamList() = default;
+    ParamList(const ParamList&) = delete;
+    // State copies (snapshots) copy parameter VALUES through their owners; the registry itself
+    // holds pointers into its owner and must never be copied across objects.
+    ParamList& operator=(const ParamList&) { return *this; }
     void add(const char* n, float* v, float lo, float hi, float def, bool discrete = false) {
         if (count < N) { items[count++] = {n, v, lo, hi, def, discrete}; *v = def; }
     }
@@ -188,6 +194,7 @@ struct EngineIO {
     float modOut = 0.0f;              // engine's modulation output, 0..1
     int eventsOut = 0;                // events produced since the consumer last cleared it
     float eventStrength = 0.0f;       // strongest of those events: 1 = native, x0.75 per routed hop
+    bool freeze = false;              // global FREEZE: hold the engine's mathematical evolution
     static constexpr float kHopDecay = 0.75f;
 };
 

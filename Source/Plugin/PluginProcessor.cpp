@@ -29,6 +29,11 @@ juce::StringArray MatterAudioProcessor::choicesFor(int engine, const juce::Strin
         if (n == "mono") return {"POLY", "MONO"};
         if (n == "sharedChaos") return {"PER VOICE", "SHARED"};
     }
+    if (engine == 5 && n == "ALGORITHM") { juce::StringArray a; for (int i = 0; i < kNumGlobalAlgorithms; ++i) a.add(globalAlgorithmName(i)); return a; }
+    if (engine == 6) {
+        if (n == "TYPE") { juce::StringArray a; for (int i = 0; i < kNumBehaviours; ++i) a.add(behaviourName(i)); return a; }
+        if (n == "DIVISION") return {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16"};
+    }
     if (engine == 3) {
         if (n.endsWith("mod.polarity")) return {"+", "-", "+/-"};
         if (n.endsWith("mod.response")) return {"LINEAR", "EXP", "LOG", "STEP"};
@@ -57,7 +62,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout MatterAudioProcessor::create
             const auto choices = choicesFor(e, p.name);
             if (choices.size() > 0)
                 group->addChild(std::make_unique<AudioParameterChoice>(ParameterID {id, 1}, label, choices, (int) p.defV));
-            else if (p.discrete && p.minV == 0.0f && p.maxV == 1.0f && String(p.name).endsWith(".on"))
+            else if (p.discrete && p.minV == 0.0f && p.maxV == 1.0f && e >= 3)
                 group->addChild(std::make_unique<AudioParameterBool>(ParameterID {id, 1}, label, p.defV >= 0.5f));
             else if (p.discrete)
                 group->addChild(std::make_unique<AudioParameterInt>(ParameterID {id, 1}, label, (int) p.minV, (int) p.maxV, (int) p.defV));
@@ -71,6 +76,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout MatterAudioProcessor::create
     addList(2, engines->entropyE.params.items.data(), engines->entropyE.params.count);
     addList(3, engines->interaction.params.items.data(), engines->interaction.params.count);
     addList(4, engines->morph.params.items.data(), engines->morph.params.count);
+    addList(5, engines->globalMath.params.items.data(), engines->globalMath.params.count);
+    addList(6, engines->behaviour.params.items.data(), engines->behaviour.params.count);
 
     auto out = std::make_unique<AudioProcessorParameterGroup>("output", "OUTPUT", "|");
     for (int e = 0; e < 3; ++e) {
@@ -116,6 +123,8 @@ void MatterAudioProcessor::bindParameters() {
     numEngineParams = bound.size();
     bind(3, core.interaction.params.items.data(), core.interaction.params.count);
     bind(4, core.morph.params.items.data(), core.morph.params.count);
+    bind(5, core.globalMath.params.items.data(), core.globalMath.params.count);
+    bind(6, core.behaviour.params.items.data(), core.behaviour.params.count);
     core.managedParams = true;     // engine parameters go through Global Morph
     for (int e = 0; e < 3; ++e) {
         const juce::String k = engineKey(e);
@@ -141,6 +150,8 @@ void MatterAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     core.prepare((float) sampleRate, kChunk);         // the processor feeds the core in chunks of <= kChunk
     core.setSeed(0x4D415454ull);                      // deterministic; user seeds arrive with Global Mathematics
     core.reset();
+    recorder.prepare(core, (float) sampleRate, kChunk);   // snapshot memory; nothing is allocated later on the audio thread
+    if (!isTimerRunning()) startTimerHz(25);
     events.clear();
     events.reserve((size_t) std::max(4096, samplesPerBlock * 2));
     for (auto& b : bound) b.smoothed = b.source->load();
@@ -157,9 +168,10 @@ void MatterAudioProcessor::pushParameters(int numSamples) {
         const float v = b.source->load();
         if (b.discrete) b.smoothed = v; else b.smoothed += a * (v - b.smoothed);
         if (i < numEngineParams) core.setBase((int) i, b.smoothed);   // morph is applied by the core per control frame
-        else *b.target = b.smoothed;
+        else if (!recorder.engineControlledByPlayback(3)) *b.target = b.smoothed;   // during a full playback the recording owns them
     }
     for (int e = 0; e < 3; ++e) {
+        if (recorder.engineControlledByPlayback(e)) continue;   // mixer, polyphony and expression come from the recording
         const bool on = pOn[e]->load() >= 0.5f;
         if (on != lastEnabled[e]) { core.setEnabled(e, on); lastEnabled[e] = on; }
         core.slots[e].volume = pVol[e]->load();
@@ -169,12 +181,13 @@ void MatterAudioProcessor::pushParameters(int numSamples) {
         const int poly = (int) pPoly[e]->load();
         if (poly != lastPoly[e]) { core.setUserVoiceLimit(e, poly); lastPoly[e] = poly; }
     }
-    core.masterGain = pMaster->load();
+    if (!recorder.engineControlledByPlayback(3)) core.masterGain = pMaster->load();
     core.governorEnabled = pGovernor->load() >= 0.5f;
     static const float bendRanges[4] = {2, 12, 24, 48};
     const bool mpe = pMpe->load() >= 0.5f;
     const float br = bendRanges[juce::jlimit(0, 3, (int) pBend->load())];
-    for (auto* ex : {&core.matterE.expr, &core.organismE.expr, &core.entropyE.expr}) { ex->mpe = mpe; ex->bendRangeSemis = br; }
+    ExpressionState* ex[3] = {&core.matterE.expr, &core.organismE.expr, &core.entropyE.expr};
+    for (int e = 0; e < 3; ++e) if (!recorder.engineControlledByPlayback(e)) { ex[e]->mpe = mpe; ex[e]->bendRangeSemis = br; }
 }
 
 static bool toEvent(const juce::MidiMessage& m, int offset, MidiEvent& e) {
@@ -263,6 +276,25 @@ void MatterAudioProcessor::publishVisualState() {
     }
     for (int k = 0; k < GlobalMorph::kScenes; ++k) s.sceneValid[k] = core.morph.hasScene(k);
     s.morphPosition = core.morph.position; s.morphAmount = core.morph.amount;
+    auto& gm = core.globalMath;
+    s.gmAlgo = (int) gm.algorithm; s.gmFrozen = gm.freeze >= 0.5f; s.gmR = clampf(2.9f + 1.1f * gm.complexity, 2.5f, 4.0f);
+    for (int c = 0; c < 3; ++c) {
+        s.gmOut[c] = gm.out[c]; s.gmEvents[c] = gm.totalEvents[c];
+        for (int i = 0; i < GlobalMathematics::kHist; ++i) s.gmHist[c][i] = gm.hist[c][(gm.histWrite + i) % GlobalMathematics::kHist];
+    }
+    for (int i = 0; i < GlobalMathematics::kHist; ++i) { s.gmTrailX[i] = gm.trailX[(gm.trailWrite() + i) % GlobalMathematics::kHist]; s.gmTrailZ[i] = gm.trailZ[(gm.trailWrite() + i) % GlobalMathematics::kHist]; }
+    for (int i = 0; i < 64; ++i) s.gmIter[i] = gm.iterates[(gm.iterWrite + i) % 64];
+    std::memcpy(s.gmGrid, gm.grid, sizeof s.gmGrid);
+    auto& bh = core.behaviour;
+    s.bhType = (int) bh.type; s.bhOn = bh.on >= 0.5f; s.bhPhase = bh.phase; s.bhTriggers = bh.triggerCount; s.bhPeriods = bh.periods;
+    for (int e = 0; e < 3; ++e) {
+        s.bhTarget[e] = bh.target[e] >= 0.5f;
+        for (int i = 0; i < Behaviour::kHist; ++i) s.bhHist[e][i] = bh.hist[e][(bh.histWrite + i) % Behaviour::kHist];
+    }
+    // STATE RECORDING
+    s.recState = recorder.currentState(); s.recSeconds = (float) recorder.recordedSeconds(); s.playSeconds = (float) recorder.playbackSeconds();
+    s.recLoop = recorder.isLooping(); s.recFreeze = core.freezeAll; s.recMode = (int) recorder.playMode(); s.recScope = (int) recorder.recording().scope;
+    for (int k = 0; k < StateRecorder::kCaptureSlots; ++k) s.recCaptured[k] = recorder.captured(k);
     visual.publish(s);
 }
 

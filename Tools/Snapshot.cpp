@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/PluginEditor.h"
+#include <map>
 
 class SnapshotApp : public juce::JUCEApplication {
 public:
@@ -62,6 +63,62 @@ public:
             editor->refreshNow();
         }
         save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_interaction.png"));
+
+        // MATHEMATICS page: logistic map in its chaotic band, driving the engines
+        set("math_algorithm", 1); set("math_iteration", 0.75f); set("math_complexity", 0.93f); set("math_depth", 0.6f); set("math_influence", 0.5f);
+        editor->showPage(2);
+        for (int b = 0; b < 200; ++b) { juce::MidiBuffer m; proc.processBlock(buf, m); editor->refreshNow(); }
+        save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_math.png"));
+        set("math_algorithm", 0); set("math_iteration", 0.6f);
+        for (int b = 0; b < 200; ++b) { juce::MidiBuffer m; proc.processBlock(buf, m); editor->refreshNow(); }
+        save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_math_lorenz.png"));
+        // BEHAVIOUR page: collisions on MATTER + ENTROPY
+        set("behaviour_on", 1); set("behaviour_type", 3); set("behaviour_rate", 0.5f); set("behaviour_depth", 0.8f); set("behaviour_target_organism", 0);
+        editor->showPage(3);
+        for (int b = 0; b < 260; ++b) { juce::MidiBuffer m; proc.processBlock(buf, m); editor->refreshNow(); }
+        save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_behaviour.png"));
+
+        // RECORDER page: record ~3 s of the whole system through the plugin wrapper, then play it back.
+        // Also checks, at plugin level, that EXACT playback reproduces the recorded output bit for bit.
+        {
+            auto& R = proc.stateRecorder();
+            editor->showPage(4);
+            std::map<uint64_t, float> live, played;
+            auto block = [&](juce::MidiBuffer& m, std::map<uint64_t, float>* store) {
+                const uint64_t c0 = proc.synth().sampleClock();
+                proc.processBlock(buf, m);
+                if (store) for (int i = 0; i < buf.getNumSamples(); ++i) (*store)[c0 + (uint64_t) i] = buf.getSample(0, i);
+                proc.drainRecorder(); editor->refreshNow();
+            };
+            set("behaviour_on", 1); set("behaviour_target_organism", 1); set("organism_mode_0_gen_1_play", 1);
+            R.record();
+            for (int b = 0; b < 290; ++b) {
+                juce::MidiBuffer midi;
+                if (b % 24 == 0) for (int n : {40 + (b / 24) % 5, 52 + (b / 24) % 7, 64 + (b / 12) % 9}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 96), b % 3 * 37);
+                if (b % 24 == 18) midi.addEvent(juce::MidiMessage::allNotesOff(1), 5);
+                if (b == 100) set("math_algorithm", 4);
+                if (b == 180) set("morph_morph_position", 2.6f);
+                block(midi, &live);
+            }
+            R.stop();
+            for (int b = 0; b < 6 && R.currentState() != matter::REC_READY; ++b) { juce::MidiBuffer m; block(m, nullptr); }
+            R.capture(0); { juce::MidiBuffer m; block(m, nullptr); }
+            R.capture(2); { juce::MidiBuffer m; block(m, nullptr); }
+            set("math_algorithm", 0); set("morph_morph_position", 0.4f);      // the live knobs move on: playback must not care
+            R.play(matter::PlayMode::Exact);
+            { juce::MidiBuffer m; block(m, &played); }
+            const uint64_t a = R.recordingStartSample(), b0 = R.playbackStartSample(), n = R.recording().length;
+            for (int b = 0; b < 300; ++b) { juce::MidiBuffer m; block(m, &played); if (b == 170) { R.setLoop(true); save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_recorder.png")); } }
+            uint64_t same = 0, compared = 0;
+            for (uint64_t i = 0; i < n; ++i) {
+                auto x = live.find(a + i), y = played.find(b0 + i);
+                if (x == live.end() || y == played.end()) continue;
+                ++compared; if (x->second == y->second) ++same; else break;
+            }
+            std::printf("%s  plugin-level EXACT playback: %llu of %llu recorded samples identical (knobs moved meanwhile)\n",
+                        compared == n && same == n ? "PASS" : "FAIL", (unsigned long long) same, (unsigned long long) n);
+            R.stop(); { juce::MidiBuffer m; block(m, nullptr); }
+        }
 
         // processor-level check: morph scenes are saved with the project and restored into a new instance
         juce::MemoryBlock st; proc.getStateInformation(st);

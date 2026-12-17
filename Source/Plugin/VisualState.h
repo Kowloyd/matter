@@ -33,6 +33,21 @@ struct VisualState {
     float audioSafety[6] {};
     bool sceneValid[4] {};
     float morphPosition = 0, morphAmount = 0;
+    // GLOBAL MATHEMATICS
+    int gmAlgo = 0; bool gmFrozen = false;
+    float gmOut[3] {};
+    float gmHist[3][128] {};                 // oldest -> newest
+    float gmTrailX[128] {}, gmTrailZ[128] {};
+    float gmIter[64] {}; float gmR = 3.5f;   // logistic iterates (oldest -> newest) and r
+    float gmGrid[256] {};
+    uint64_t gmEvents[3] {};
+    // BEHAVIOUR
+    int bhType = 0; bool bhOn = false; float bhPhase = 0; bool bhTarget[3] {};
+    float bhHist[3][128] {};
+    uint64_t bhTriggers = 0, bhPeriods = 0;
+    // STATE RECORDING
+    int recState = 0, recMode = 0, recScope = 15; bool recLoop = false, recFreeze = false;
+    float recSeconds = 0, playSeconds = 0; bool recCaptured[4] {};
 };
 
 class VisualStateExchange {

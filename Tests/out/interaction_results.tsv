@@ -4,32 +4,32 @@ P5	SMOOTHING time constant 1 ms .. 2 s	PASS	smoothing 0.0: tau 0.0013 s (design 
 P5	MOD M>O (MATTER -> ORGANISM dest 0)	PASS	dest received |mod| up to 1.00; dest audio changed 99 %; source bus bit-identical: yes; route OFF -> 0 received
 P5	MOD M>E (MATTER -> ENTROPY dest 0)	PASS	dest received |mod| up to 1.00; dest audio changed 100 %; source bus bit-identical: yes; route OFF -> 0 received
 P5	MOD O>M (ORGANISM -> MATTER dest 0)	PASS	dest received |mod| up to 1.00; dest audio changed 85 %; source bus bit-identical: yes; route OFF -> 0 received
-P5	MOD O>E (ORGANISM -> ENTROPY dest 0)	PASS	dest received |mod| up to 1.00; dest audio changed 99 %; source bus bit-identical: yes; route OFF -> 0 received
-P5	MOD E>M (ENTROPY -> MATTER dest 0)	PASS	dest received |mod| up to 0.43; dest audio changed 83 %; source bus bit-identical: yes; route OFF -> 0 received
-P5	MOD E>O (ENTROPY -> ORGANISM dest 0)	PASS	dest received |mod| up to 0.43; dest audio changed 97 %; source bus bit-identical: yes; route OFF -> 0 received
+P5	MOD O>E (ORGANISM -> ENTROPY dest 0)	PASS	dest received |mod| up to 1.00; dest audio changed 100 %; source bus bit-identical: yes; route OFF -> 0 received
+P5	MOD E>M (ENTROPY -> MATTER dest 0)	PASS	dest received |mod| up to 0.43; dest audio changed 87 %; source bus bit-identical: yes; route OFF -> 0 received
+P5	MOD E>O (ENTROPY -> ORGANISM dest 0)	PASS	dest received |mod| up to 0.43; dest audio changed 98 %; source bus bit-identical: yes; route OFF -> 0 received
 P5	EVENT M>O (MATTER -> ORGANISM)	PASS	3 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
-P5	EVENT M>E (MATTER -> ENTROPY)	PASS	3 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
+P5	EVENT M>E (MATTER -> ENTROPY)	PASS	3 triggers routed in 4 s; destination audio changed 98 %; source bit-identical: yes
 P5	EVENT O>M (ORGANISM -> MATTER)	PASS	271 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
-P5	EVENT O>E (ORGANISM -> ENTROPY)	PASS	271 triggers routed in 4 s; destination audio changed 98 %; source bit-identical: yes
-P5	EVENT E>M (ENTROPY -> MATTER)	PASS	406 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
-P5	EVENT E>O (ENTROPY -> ORGANISM)	PASS	406 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
-P5	ORGANISM triggers MATTER excitation	PASS	MATTER level 3-6 s after a WOOD strike: 1.1e-06 -> 4.1e-01
-P5	ENTROPY attractor lobe switches trigger ORGANISM events	PASS	ORGANISM events: 0 without route, 204 with (one per Lorenz lobe switch)
-P5	EVENT probability (AMOUNT 0.5) and rate limit	PASS	routed 398 of 799 source events (49.8 %); max pending triggers per frame 3 (limit 8)
+P5	EVENT O>E (ORGANISM -> ENTROPY)	PASS	271 triggers routed in 4 s; destination audio changed 99 %; source bit-identical: yes
+P5	EVENT E>M (ENTROPY -> MATTER)	PASS	435 triggers routed in 4 s; destination audio changed 99 %; source bit-identical: yes
+P5	EVENT E>O (ENTROPY -> ORGANISM)	PASS	435 triggers routed in 4 s; destination audio changed 100 %; source bit-identical: yes
+P5	ORGANISM triggers MATTER excitation	PASS	MATTER level 3-6 s after a WOOD strike: 1.1e-06 -> 4.4e-01
+P5	ENTROPY attractor lobe switches trigger ORGANISM events	PASS	ORGANISM events: 0 without route, 186 with (one per Lorenz lobe switch)
+P5	EVENT probability (AMOUNT 0.5) and rate limit	PASS	routed 404 of 809 source events (49.9 %); max pending triggers per frame 3 (limit 8)
 P5	AUDIO M>O (MATTER -> ORGANISM)	PASS	destination audio changed 100 %; source bit-identical: yes; silent source -> destination unchanged: yes
 P5	AUDIO M>E (MATTER -> ENTROPY)	PASS	destination audio changed 44 %; source bit-identical: yes; silent source -> destination unchanged: yes
 P5	AUDIO O>M (ORGANISM -> MATTER)	PASS	destination audio changed 20 %; source bit-identical: yes; silent source -> destination unchanged: yes
-P5	AUDIO O>E (ORGANISM -> ENTROPY)	PASS	destination audio changed 22 %; source bit-identical: yes; silent source -> destination unchanged: yes
-P5	AUDIO E>M (ENTROPY -> MATTER)	PASS	destination audio changed 31 %; source bit-identical: yes; silent source -> destination unchanged: yes
+P5	AUDIO O>E (ORGANISM -> ENTROPY)	PASS	destination audio changed 23 %; source bit-identical: yes; silent source -> destination unchanged: yes
+P5	AUDIO E>M (ENTROPY -> MATTER)	PASS	destination audio changed 32 %; source bit-identical: yes; silent source -> destination unchanged: yes
 P5	AUDIO E>O (ENTROPY -> ORGANISM)	PASS	destination audio changed 100 %; source bit-identical: yes; silent source -> destination unchanged: yes
-P5	ENTROPY audio drives MATTER excitation	PASS	MATTER level 2-4 s: 2.1e-04 -> 1.0e-01
-P5	all 18 routes at maximum: stable	PASS	8 notes for 8 s, every mod/event/audio route at full: output peak 0.891, engine bus peak 2.89, NaN 0, audio safety reductions 3464
-P5	all routes at maximum: no self-sustaining loop	PASS	RMS 5-6 s after the last note-off: 4.12e-04; event-loop hops blocked by the strength limit: 7378
+P5	ENTROPY audio drives MATTER excitation	PASS	MATTER level 2-4 s: 2.1e-04 -> 1.1e-01
+P5	all 18 routes at maximum: stable	PASS	8 notes for 8 s, every mod/event/audio route at full: output peak 0.891, engine bus peak 1.91, NaN 0, audio safety reductions 2226
+P5	all routes at maximum: no self-sustaining loop	PASS	RMS 5-6 s after the last note-off: 2.35e-04; event-loop hops blocked by the strength limit: 7646
 P5	audio / event / modulation routing are independent	PASS	audio-only run: 0 events routed, max modulation 0.0; modulation-only run: audio injection used: no
 P5	deterministic with all routes active	PASS	two runs, same seed, 3 s, compared sample by sample
-P5	CPU, 96 voices, 48 kHz: interaction overhead	PASS	all routes ON 38.0 % vs all OFF 34.2 % of one core
+P5	CPU, 96 voices, 48 kHz: interaction overhead	PASS	all routes ON 46.8 % vs all OFF 37.7 % of one core
 P5	MORPH interpolates continuous, switches discrete at midpoint	PASS	pos 0.00: CHAOS 0.10 DENSITY 0.20 MAT METAL; pos 0.75: CHAOS 0.30 DENSITY 0.38 MAT METAL; pos 1.50: CHAOS 0.50 DENSITY 0.55 MAT GLASS; pos 2.25: CHAOS 0.70 DENSITY 0.73 MAT GLASS; pos 3.00: CHAOS 0.90 DENSITY 0.90 MAT GLASS; 
 P5	MORPH amount 0 -> live host values	PASS	CHAOS 0.50, MATERIAL WOOD
 P5	MORPH amount 0.5 blends live and scene	PASS	CHAOS 0.300 (live 0.5, scene A 0.1)
 P5	MORPH at a scene sounds exactly like that scene	PASS	2 s, all three engines, sample by sample
-P5	MORPH sweep METAL->CRYSTAL is click-free	PASS	max sample step / RMS: static 0.56, morphing 0.66
+P5	MORPH sweep METAL->CRYSTAL is click-free	PASS	max sample step / RMS: static 0.59, morphing 0.58

@@ -86,6 +86,23 @@ int main(int argc, char** argv) {
     juce::AudioProcessorParameter* onP[3];
     for (int e = 0; e < 3; ++e) onP[e] = findParam(*plug, names[e]);
     check(onP[0] && onP[1] && onP[2], "engine ON parameters found", "");
+    check(findParam(*plug, "MATH ALGORITHM") && findParam(*plug, "BEHAVIOUR TYPE") && findParam(*plug, "INTERACTION M>O mod.amount") && findParam(*plug, "MORPH morph.position"),
+          "Global Mathematics, Behaviour, Interaction, Morph parameters exposed", "");
+    // Global Mathematics + Behaviour driven only by host parameters change the rendered audio
+    {
+        auto renderWith = [&](bool on) {
+            if (auto* p = findParam(*plug, "MATH DEPTH")) p->setValueNotifyingHost(on ? 1.0f : 0.0f);
+            if (auto* p = findParam(*plug, "MATH INFLUENCE")) p->setValueNotifyingHost(on ? 1.0f : 0.0f);
+            if (auto* p = findParam(*plug, "BEHAVIOUR ON")) p->setValueNotifyingHost(on ? 1.0f : 0.0f);
+            render(*plug, 48000, [](int) { return 64; }, 64.0 / 48000.0, [](juce::MidiBuffer&, int64_t, int) {});   // deliver the edits
+            plug->releaseResources(); plug->prepareToPlay(48000, 512);
+            return render(*plug, 48000, [](int) { return 512; }, 3.0, [&](juce::MidiBuffer& m, int64_t pos, int n) { chord(m, pos, n, 48000, 0.0, 2.5); });
+        };
+        auto a = renderWith(false), b = renderWith(true);
+        double num = 0, den = 0; for (size_t i = 0; i < a.L.size(); ++i) { num += std::pow(a.L[i] - b.L[i], 2); den += (double) a.L[i] * a.L[i]; }
+        check(std::sqrt(num / (den + 1e-30)) > 0.1, "MATH + BEHAVIOUR via host parameters change the sound", "difference " + juce::String(std::sqrt(num / (den + 1e-30)) * 100, 0) + " %");
+        renderWith(false);
+    }
     if (auto* mode = findParam(*plug, "ORGANISM mode(0=gen,1=play)")) mode->setValueNotifyingHost(1.0f);
     for (int solo = -1; solo < 3; ++solo) {
         for (int e = 0; e < 3; ++e) onP[e]->setValueNotifyingHost(e == solo ? 1.0f : 0.0f);

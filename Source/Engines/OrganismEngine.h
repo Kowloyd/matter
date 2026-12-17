@@ -38,6 +38,7 @@ public:
     CellularAutomaton<W, H> ca;
     ReactionDiffusion<W, H> rd;
     uint64_t eventsEmitted = 0, ticks = 0;
+    uint64_t revivals = 0;
     uint64_t birthEvents = 0, stochasticEvents = 0, recursiveEvents = 0, playEvents = 0, frozenEvents = 0;
     static constexpr int kLogMax = 4096;
     int onsetLog[kLogMax] {}; int onsetLogCount = 0; long long samplePos = 0;
@@ -85,12 +86,13 @@ public:
         rd.reset(rng);
         for (auto& v : ev) v = EventVoice {};
         for (auto& s : notes.slots) s = VoiceSlot {};
-        pendingCount = 0; frozenCount = 0; wasFrozen = false; modEnv = 0; inEnv = 0; inGate = false;
+        pendingCount = 0; frozenCount = 0; wasFrozen = false; stagnant = 0; revivals = 0; modEnv = 0; inEnv = 0; inGate = false;
         stepPhase = 0; stepIndex = -1; freePeriod = sr / 8.0f; freeCounter = 0;
         walk.value = 0.5f;
         eventsEmitted = ticks = 0; onsetLogCount = 0; samplePos = 0;
         birthEvents = stochasticEvents = recursiveEvents = playEvents = frozenEvents = 0;
         for (auto& c : categoryCount) c = 0;
+        expr.clearPerformance();
     }
     void setTransport(double b, double ppq, bool playing) override { bpm = b; hostPpq = ppq; hostPlaying = playing; havePpq = true; }
 
@@ -249,7 +251,7 @@ private:
 
     void onTick() {
         ++ticks;
-        const bool frozenNow = freeze >= 0.5f;
+        const bool frozenNow = freeze >= 0.5f || io.freeze;
         if (frozenNow && !wasFrozen) { // capture the current generation's events
             frozenCount = 0;
             for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x)
@@ -269,8 +271,15 @@ private:
             float vmax = 1e-6f; for (float v : rd.v) vmax = std::max(vmax, v);
             float inhibit[W * H]; for (int i = 0; i < W * H; ++i) inhibit[i] = rd.v[i] / vmax;
             ca.step(rng, inhibit, interaction * 0.8f);
-            // re-seed a dying colony so the organism never goes extinct
+            // keep the organism alive: re-seed a dying colony, and break up a frozen one (still lifes
+            // and blinkers produce no births, i.e. no events) after 3 generations without a birth
             if (ca.population() < 3) for (int k = 0; k < 12; ++k) ca.cells[rng.below(W * H)] = ACTIVE;
+            stagnant = ca.births == 0 ? stagnant + 1 : 0;
+            if (stagnant >= 3) {
+                const int cx = rng.below(W), cy = rng.below(H);
+                for (int k = 0; k < 10; ++k) ca.at(cx + rng.below(5) - 2, cy + rng.below(5) - 2) = ACTIVE;
+                stagnant = 0; ++revivals;
+            }
         }
         walk.step = 0.002f + 0.12f * movement; walk.pull = 0.0f;
         const float focus = walk.update(rng);
@@ -332,6 +341,7 @@ private:
     }
 
     float effEnergy() const { return clampf(energy + io.mod[1], 0, 1); }
+    int stagnant = 0;
     float modEnv = 0, modDecay = 0.9999f, inEnv = 0, inRelease = 0.999f, eventOrigin = 1.0f; bool inGate = false;
 
     void trigger(int cat, float freq, float amp, float pan, int channel, int note) {

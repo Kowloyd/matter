@@ -2,6 +2,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Core/MatterSynth.h"
+#include "Recording/StateRecorder.h"
 #include "VisualState.h"
 
 namespace matter {
@@ -14,10 +15,10 @@ struct BoundParam {
     float smoothed = 0;
 };
 
-class MatterAudioProcessor : public juce::AudioProcessor {
+class MatterAudioProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
     MatterAudioProcessor();
-    ~MatterAudioProcessor() override = default;
+    ~MatterAudioProcessor() override { stopTimer(); }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -48,12 +49,17 @@ public:
 
     // parameter id helpers (shared with the editor)
     static juce::String paramId(int engine, const char* name);
-    static const char* engineKey(int engine) { static const char* k[] = {"matter", "organism", "entropy", "interaction", "morph"}; return k[engine]; }
+    static const char* engineKey(int engine) { static const char* k[] = {"matter", "organism", "entropy", "interaction", "morph", "math", "behaviour"}; return k[engine]; }
     static juce::StringArray choicesFor(int engine, const juce::String& name);
 
     // Global Morph scenes (message thread). Captured values are also saved with the project.
     void captureScene(int scene) { core.requestCapture(scene); }
     void clearScene(int scene) { core.requestClear(scene); }
+
+    // STATE RECORDING: commands from the editor (any non-audio thread), data moved off the
+    // audio thread by a 25 Hz timer on the message thread
+    StateRecorder& stateRecorder() { return recorder; }
+    void drainRecorder() { recorder.drain(); }
 
     // test / tool access
     MatterSynth& synth() { return core; }
@@ -65,7 +71,9 @@ private:
     void pushParameters(int numSamples);
     void publishVisualState();
 
+    void timerCallback() override { recorder.drain(); }
     MatterSynth core;
+    StateRecorder recorder;
     std::vector<BoundParam> bound;
     std::vector<MidiEvent> events;          // preallocated in prepareToPlay
     static constexpr int kChunk = 512;

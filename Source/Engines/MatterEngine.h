@@ -160,8 +160,11 @@ public:
     void reset() override {
         rng.reseed(seed);
         for (auto& v : voices) v = Voice {};
+        subPos = 0;
         for (auto& s : alloc.slots) s = VoiceSlot {};
+        alloc.clock = 0;
         for (auto& d : dc) d.reset();
+        morphSmooth.reset(clampf(morph, 0.0f, 1.0f)); lastNote = 48; expr.clearPerformance();
     }
     void setSeed(uint64_t s) override { seed = s; rng.reseed(s); }
     int activeVoices() const override { return alloc.activeCount(); }
@@ -199,14 +202,26 @@ public:
 
     void process(float* L, float* R, int n) override {
         if (io.triggers > 0) { strike(io.triggers, io.triggerStrength); io.triggers = 0; }
+        // The control-rate clock (16 samples) runs on absolute sample time, independent of how the
+        // host or MIDI splits the block: identical input -> identical output for any block size.
         int done = 0;
         while (done < n) {
-            const int len = std::min(kSub, n - done);
-            updateModeTables();
+            if (subPos == 0) {
+                updateModeTables();
+                for (int i = 0; i < kMaxVoices; ++i) if (alloc.slots[i].active) prepareVoice(i);
+            }
+            const int len = std::min(kSub - subPos, n - done);
             const float* ain = io.audioIn ? io.audioIn + done : nullptr;
             for (int i = 0; i < kMaxVoices; ++i)
-                if (alloc.slots[i].active) renderVoice(i, L + done, R + done, len, ain);
-            done += len;
+                if (alloc.slots[i].active) {
+                    if (!voices[i].prepared) prepareVoice(i);     // voice started inside this sub-block
+                    renderSamples(i, L + done, R + done, len, ain);
+                }
+            done += len; subPos += len;
+            if (subPos == kSub) {
+                subPos = 0;
+                for (int i = 0; i < kMaxVoices; ++i) if (alloc.slots[i].active) finishVoice(i);
+            }
         }
         // modulation output: total resonant energy of all voices, -60..0 dB -> 0..1
         float etot = 0; for (int i = 0; i < kMaxVoices; ++i) if (alloc.slots[i].active) etot += voices[i].energy;
@@ -253,7 +268,11 @@ private:
         // excitation state
         int exType = 0; float exT = 0, exDur = 0, exAmp = 0, nextImpulse = 0, noiseLp = 0, bowEnv = 0;
         float strikeT = 1e9f, strikeAmp = 0;   // externally triggered strike (event routing)
+        bool prepared = false;
+        float theta = 0, cth = 1, sth = 0, pl = 0.7f, pr = 0.7f;
+        Rng rng {1};                           // per-voice noise: independent of render order
     };
+    int subPos = 0;
     int lastNote = 48;
     std::array<Voice, kMaxVoices> voices;
 
@@ -272,6 +291,8 @@ private:
         v.exAmp = vel;
         v.nextImpulse = 0; v.noiseLp = 0; v.bowEnv = 0; v.strikeT = 1e9f; v.strikeAmp = 0;
         v.pan = 0.5f + 0.35f * rng.bi();
+        v.rng.reseed(rng.next() | ((uint64_t) rng.next() << 32));
+        v.prepared = false;
         for (int k = 0; k < kModes; ++k) {
             v.jitter[k] = rng.bi();
             if (!stolen) { v.zr[k] = 0; v.zi[k] = 0; }
@@ -305,7 +326,7 @@ private:
         switch (v.exType) {
             case IMPACT:
                 if (v.exT < v.exDur) e = v.exAmp * (1.0f - std::cos(kTwoPi * v.exT / v.exDur)) / v.exDur; // unit-area pulse
-                if (v.exT < v.exDur * 4) e += 0.02f * v.exAmp * rng.bi() / v.exDur * (1.0f - impactHardness); // contact noise
+                if (v.exT < v.exDur * 4) e += 0.02f * v.exAmp * v.rng.bi() / v.exDur * (1.0f - impactHardness); // contact noise
                 break;
             case FRICTION: {
                 const float target = v.released ? 0.0f : 1.0f;
@@ -315,14 +336,14 @@ private:
                 const float P = 0.2f + 1.8f * frictionPressure;
                 // stick–slip friction curve: rises steeply, then falls with |dv|
                 const float phi = dv * 4.0f * std::exp(-2.0f * dv * dv) ;
-                e = v.bowEnv * v.vel * P * (phi + 0.15f * rng.bi());
+                e = v.bowEnv * v.vel * P * (phi + 0.15f * v.rng.bi());
                 break;
             }
             case IMPULSE_TRAIN: {
                 if (!v.released && v.exT >= v.nextImpulse) {
-                    e = v.exAmp * (0.6f + 0.4f * rng.uni());
+                    e = v.exAmp * (0.6f + 0.4f * v.rng.uni());
                     const float rate = 0.5f * std::pow(160.0f, impulseRate); // 0.5..80 Hz
-                    v.nextImpulse = v.exT + sr / rate * (1.0f + impulseJitter * rng.bi() * 0.9f);
+                    v.nextImpulse = v.exT + sr / rate * (1.0f + impulseJitter * v.rng.bi() * 0.9f);
                 }
                 break;
             }
@@ -330,7 +351,7 @@ private:
                 const float target = v.released ? 0.0f : 1.0f;
                 v.bowEnv += (target - v.bowEnv) * 0.002f;
                 const float cut = 0.01f + 0.98f * continuousColor * continuousColor;
-                v.noiseLp += cut * (rng.bi() - v.noiseLp);
+                v.noiseLp += cut * (v.rng.bi() - v.noiseLp);
                 e = v.bowEnv * v.vel * 0.5f * v.noiseLp / std::sqrt(cut);
                 break;
             }
@@ -341,8 +362,10 @@ private:
         return e;
     }
 
-    void renderVoice(int vi, float* L, float* R, int len, const float* ain) {
+    // control-rate part: coefficients for the next 16 samples
+    void prepareVoice(int vi) {
         Voice& v = voices[vi];
+        v.prepared = true;
         const int ch = expr.chan(v.channel);
         const float bend = std::exp2(expr.bend[ch] * expr.bendRangeSemis / 12.0f);
         const float press = std::max(expr.pressure[ch], v.polyPressure);
@@ -362,7 +385,6 @@ private:
         // glides ~3-4 semitones on a membrane), x6 in EXPERIMENTAL mode
         const float tension = 1.0f + deformGain * dDeform * curNl * 0.25f * std::min(v.energy * 20.0f, 1.0f);
         const float nyq = 0.45f * sr;
-        float E = 0;
         for (int k = 0; k < kModes; ++k) {
             float f = v.f0 * bend * curRatio[k] * glide * tension;
             if (curGlide > 0 || exp) f *= 1.0f + 0.012f * v.jitter[k] * (curGlide > 0 ? 1.0f : stretch);
@@ -386,8 +408,14 @@ private:
         // coupled modes repel in frequency and exchange energy audibly)
         const float theta = curCoupling * 0.004f + dCoup * dCoup * (exp ? 0.04f : 0.006f);
         const float cth = std::cos(theta), sth = std::sin(theta);
+        v.theta = theta; v.cth = cth; v.sth = sth;
+        v.pl = std::sqrt(1.0f - v.pan); v.pr = std::sqrt(v.pan);
+    }
+
+    void renderSamples(int vi, float* L, float* R, int len, const float* ain) {
+        Voice& v = voices[vi];
         const float* gain = (v.exType == FRICTION || v.exType == CONTINUOUS) ? v.gc : v.g;
-        const float pl = std::sqrt(1.0f - v.pan), pr = std::sqrt(v.pan);
+        const float theta = v.theta, cth = v.cth, sth = v.sth, pl = v.pl, pr = v.pr;
         float y = v.lastY;
         for (int n = 0; n < len; ++n) {
             const float ex = excitationSample(v, y);
@@ -411,8 +439,15 @@ private:
             const float out = 0.35f * y;
             L[n] += out * pl; R[n] += out * pr;
         }
+        v.lastY = y; v.t += (float) len;
+    }
+
+    // end of a 16-sample block: energy bookkeeping and voice end
+    void finishVoice(int vi) {
+        Voice& v = voices[vi];
+        float E = 0;
         for (int k = 0; k < kModes; ++k) { const float e2 = v.zr[k] * v.zr[k] + v.zi[k] * v.zi[k]; E += e2; lastModeEnergy[k] = e2; }
-        v.lastY = y; v.energy = E; v.t += (float) len;
+        v.energy = E;
         alloc.slots[vi].level = std::sqrt(E);
         // voice end: released (or one-shot excitation finished) and energy gone
         const bool excitationDone = v.released || (v.exType == IMPACT && v.exT > v.exDur * 4);

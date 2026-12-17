@@ -96,13 +96,123 @@ private:
     std::unique_ptr<MorphPanel> morph;
     float modOut[3] {};
 };
+// ---- MATHEMATICS page ---------------------------------------------------------------
+class MathDisplay : public juce::Component {           // algorithm-specific live view
+public:
+    void update(const VisualState& s) { st = &s; std::memcpy(&copy, &s, sizeof(VisualState)); repaint(); }
+    void paint(juce::Graphics& g) override;
+private:
+    const VisualState* st = nullptr; VisualState copy;
+};
+class TraceScopes : public juce::Component {           // three scrolling channel traces (one per engine)
+public:
+    juce::String title;
+    void setData(const float (*h)[128], const uint64_t* events, int nEvents) {
+        for (int c = 0; c < 3; ++c) { std::memcpy(hist[c], h[c], sizeof hist[c]); }
+        for (int c = 0; c < 3 && c < nEvents; ++c) { if (events && events[c] != lastEv[c]) lamp[c] = 1.0f; else lamp[c] *= 0.8f; if (events) lastEv[c] = events[c]; }
+        repaint();
+    }
+    void paint(juce::Graphics& g) override;
+private:
+    float hist[3][128] {}; float lamp[3] {}; uint64_t lastEv[3] {};
+};
+class MomentaryParamButton : public juce::TextButton {  // RESET: true while pressed
+public:
+    MomentaryParamButton(juce::AudioProcessorValueTreeState& a, const juce::String& id, const juce::String& text);
+    void buttonStateChanged() override;
+private:
+    juce::RangedAudioParameter* param = nullptr; bool down = false;
+};
+class MathPage : public juce::Component {
+public:
+    explicit MathPage(MatterAudioProcessor& p);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    MathDisplay display; TraceScopes scopes;
+    juce::OwnedArray<ParamControl> controls;
+    std::unique_ptr<MomentaryParamButton> resetButton;
+    int algo = 0;
+};
+// ---- BEHAVIOUR page -----------------------------------------------------------------
+class BehaviourSelector : public juce::Component, private juce::AudioProcessorParameter::Listener {
+public:
+    explicit BehaviourSelector(juce::AudioProcessorValueTreeState& a);
+    ~BehaviourSelector() override;
+    void paint(juce::Graphics& g) override; void mouseDown(const juce::MouseEvent& e) override;
+private:
+    void parameterValueChanged(int, float) override { juce::MessageManager::callAsync([sp = juce::Component::SafePointer<BehaviourSelector>(this)] { if (sp) sp->repaint(); }); }
+    void parameterGestureChanged(int, bool) override {}
+    juce::RangedAudioParameter* param = nullptr;
+};
+class BehaviourPage : public juce::Component {
+public:
+    explicit BehaviourPage(MatterAudioProcessor& p);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    BehaviourSelector selector; TraceScopes scopes;
+    juce::OwnedArray<ParamControl> controls;
+    float phase = 0; int type = 0; bool on = false; uint64_t lastTrig = 0, lastPeriods = 0; float lamp = 0, periodLamp = 0;
+};
+
+// ---- RECORDER page ---------------------------------------------------------------------
+// Aluminium transport key with an engraved symbol and an indicator lamp.
+class TransportKey : public juce::Button {
+public:
+    enum Symbol { Rec, Stop, Play, Pause, Loop, Freeze, Text };
+    TransportKey(Symbol s, const juce::String& label, juce::Colour lampColour) : juce::Button(label), sym(s), lampCol(lampColour) {}
+    void setLamp(float v) { if (std::abs(v - lamp) > 0.01f) { lamp = v; repaint(); } }
+    void paintButton(juce::Graphics& g, bool hover, bool down) override;
+private:
+    Symbol sym; juce::Colour lampCol; float lamp = 0;
+};
+// What the recording holds, drawn once per recording: MIDI per engine, input activity,
+// chaotic / mathematical trajectories, plus the playhead.
+struct TapeCache {
+    bool valid = false; uint32_t key = 0;
+    double length = 0; unsigned scope = 15;
+    std::vector<std::pair<float, int>> notes[3];          // (seconds, note)
+    float triggers[3][200] {}, params[200] {}, maxTrig = 1, maxParam = 1;
+    std::vector<float> lorenzX, gmOut, morph, obsT;
+    std::vector<std::array<uint8_t, 256>> cells; std::vector<float> cellT;
+    size_t inputs = 0, audioFrames = 0, observations = 0; uint64_t dropped = 0, seeds[3] {};
+    void build(const Recording& r);
+};
+class TapeView : public juce::Component {
+public:
+    void paint(juce::Graphics& g) override;
+    const TapeCache* cache = nullptr;
+    int state = 0; float recSeconds = 0, playSeconds = 0;
+};
+class RecorderPage : public juce::Component {
+public:
+    explicit RecorderPage(MatterAudioProcessor& p);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    MatterAudioProcessor& proc;
+    TransportKey rec {TransportKey::Rec, "RECORD", ui::col::terracotta}, stop {TransportKey::Stop, "STOP", ui::col::amber},
+                 play {TransportKey::Play, "PLAYBACK", ui::col::petrolGlow}, pause {TransportKey::Pause, "PAUSE", ui::col::amber},
+                 loop {TransportKey::Loop, "LOOP", ui::col::kashmir}, freeze {TransportKey::Freeze, "FREEZE", ui::col::petrolGlow};
+    juce::OwnedArray<TransportKey> scopeKeys, modeKeys, captureKeys, recallKeys;
+    TransportKey exportKey {TransportKey::Text, "EXPORT", ui::col::amber};
+    TapeView tape;
+    TapeCache cache;
+    std::unique_ptr<juce::FileChooser> chooser;
+    unsigned scope = MatterSynth::kAllState; int mode = 0;
+    VisualState last;
+    juce::String status;
+    void doExport();
+};
+
 class PageTabs : public juce::Component {
 public:
     std::function<void(int)> onSelect;
     int current = 0;
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
-    static constexpr int kTabs = 2;
+    static constexpr int kTabs = 5;
 };
 
 class MatterAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer {
@@ -125,6 +235,9 @@ private:
     std::unique_ptr<EngineColumn> columns[3];
     std::unique_ptr<MasterColumn> master;
     std::unique_ptr<InteractionPage> interactionPage;
+    std::unique_ptr<MathPage> mathPage;
+    std::unique_ptr<BehaviourPage> behaviourPage;
+    std::unique_ptr<RecorderPage> recorderPage;
     PageTabs tabs;
     VisualState state;
 
