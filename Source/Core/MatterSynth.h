@@ -15,6 +15,7 @@
 #include "../Engines/OrganismEngine.h"
 #include "../Engines/EntropyEngine.h"
 #include "../Interaction/InteractionMatrix.h"
+#include "../Effects/EffectsProcessor.h"
 #include "../Mathematics/GlobalMathematics.h"
 #include "../Behaviour/Behaviour.h"
 #include <atomic>
@@ -83,6 +84,7 @@ public:
     GlobalMorph morph;
     GlobalMathematics globalMath;
     Behaviour behaviour;
+    EffectsProcessor effects;                  // global effects section (after the engine mix)
     static constexpr int kFrame = 64;          // control frame: interaction / morph update period
 
     RecorderHooks* recorder = nullptr;
@@ -97,7 +99,7 @@ public:
         add(matterE.params, 0); add(organismE.params, 1); add(entropyE.params, 2);
         // global (non-engine) parameters
         auto addG = [&](auto& list) { for (int i = 0; i < list.count; ++i) globalPtr[numGlobal++] = &list.items[i]; };
-        addG(interaction.params); addG(morph.params); addG(globalMath.params); addG(behaviour.params);
+        addG(interaction.params); addG(morph.params); addG(globalMath.params); addG(behaviour.params); addG(effects.params);
     }
     MatterSynth(const MatterSynth&) = delete;
     MatterSynth& operator=(const MatterSynth&) = delete;
@@ -137,6 +139,7 @@ public:
         interaction.prepare(sampleRate / (float) kFrame);
         globalMath.prepare(sampleRate / (float) kFrame);
         behaviour.prepare(sampleRate / (float) kFrame);
+        effects.prepare(sampleRate);
         framePos = 0; clock = 0;
         for (int e = 0; e < 3; ++e) { std::fill_n(prevFrame[e], kFrame, 0.0f); std::fill_n(curFrame[e], kFrame, 0.0f); std::fill_n(injFrame[e], kFrame, 0.0f); injActive[e] = false; }
         if (!managedParams) for (int i = 0; i < numParams; ++i) base[i] = *paramPtr[i]->value;
@@ -144,7 +147,7 @@ public:
     void setSeed(uint64_t seed) { for (int i = 0; i < 3; ++i) { seeds[i] = seed * 3 + (uint64_t) i; slots[i].engine->setSeed(seeds[i]); } }
     void reset() {
         for (auto& s : slots) { s.engine->reset(); s.engine->io = EngineIO {}; }
-        interaction.reset(); globalMath.reset(); behaviour.reset(); gmRng.reseed(0x6A7Bull); framePos = 0; limEnv = 1.0f;
+        interaction.reset(); globalMath.reset(); behaviour.reset(); effects.reset(); gmRng.reseed(0x6A7Bull); framePos = 0; limEnv = 1.0f;
         for (auto& s : slots) { s.dcL.reset(); s.dcR.reset(); }
         for (int e = 0; e < 3; ++e) { std::fill_n(prevFrame[e], kFrame, 0.0f); std::fill_n(curFrame[e], kFrame, 0.0f); injActive[e] = false; }
     }
@@ -156,7 +159,7 @@ public:
             std::fill_n(prevFrame[e], kFrame, 0.0f); std::fill_n(curFrame[e], kFrame, 0.0f); injActive[e] = false;
             slots[e].dcL.reset(); slots[e].dcR.reset();
         }
-        if (mask & 8u) { interaction.reset(); globalMath.reset(); behaviour.reset(); gmRng.reseed(0x6A7Bull); limEnv = 1.0f; }
+        if (mask & 8u) { interaction.reset(); globalMath.reset(); behaviour.reset(); effects.reset(); gmRng.reseed(0x6A7Bull); limEnv = 1.0f; }
     }
     // musical time the global systems used in the current control frame; playback can impose it
     double frameBpm = 120, framePpq = 0; bool framePlaying = false;
@@ -195,7 +198,7 @@ public:
             for (int i = 0; i < numParams; ++i) if (paramEngine[i] == e) { base[i] = o.base[i]; morphed[i] = o.morphed[i]; }
         }
         if (mask & 8u) {
-            interaction = o.interaction; morph = o.morph; globalMath = o.globalMath; behaviour = o.behaviour;
+            interaction = o.interaction; morph = o.morph; globalMath = o.globalMath; behaviour = o.behaviour; effects = o.effects;
             masterGain = o.masterGain; mixMaster = o.mixMaster; limEnv = o.limEnv; gmRng = o.gmRng; gmTriggers = o.gmTriggers;
             hostBpm = o.hostBpm; hostPpq = o.hostPpq; hostPlaying = o.hostPlaying; freezeAll = o.freezeAll;
             loadEma = o.loadEma; governorHold = o.governorHold;
@@ -302,7 +305,7 @@ private:
     // ---- control frames ---------------------------------------------------------------
     std::array<ParamInfo*, GlobalMorph::kMaxParams> paramPtr {};
     int paramEngine[GlobalMorph::kMaxParams] {};
-    std::array<ParamInfo*, 128> globalPtr {};
+    std::array<ParamInfo*, 192> globalPtr {};
     int numGlobal = 0;
     bool discrete[GlobalMorph::kMaxParams] {};
     float base[GlobalMorph::kMaxParams] {}, morphed[GlobalMorph::kMaxParams] {};
@@ -327,12 +330,14 @@ private:
             }
             s.peak = pk;
         }
+        effects.process(L + pos, R + pos, len);
         const float ceiling = 0.891f;
         for (int i = pos; i < pos + len; ++i) {
             float l = L[i] * mixMaster, r = R[i] * mixMaster;
             if (!std::isfinite(l) || !std::isfinite(r)) { l = r = 0; ++nanEvents; }
             const float pk = std::max(std::fabs(l), std::fabs(r));
             limiterInputPeak = std::max(limiterInputPeak, pk);
+            limiterMinGain = std::min(limiterMinGain, limEnv);
             const float need = pk > ceiling ? ceiling / pk : 1.0f;
             limEnv = need < limEnv ? need : need + (limEnv - need) * limRelease;
             L[i] = l * limEnv; R[i] = r * limEnv;
@@ -340,7 +345,8 @@ private:
     }
 public:
     float mixMaster = 0.8f;
-    float limiterInputPeak = 0;               // highest master level before the limiter (reset by the reader)                   // master gain latched at the current frame
+    float limiterInputPeak = 0;
+    float limiterMinGain = 1;                 // deepest limiter gain since the last read (reset by the reader)               // highest master level before the limiter (reset by the reader)                   // master gain latched at the current frame
 private:
 
     void beginFrame(int posInBlock) {
@@ -377,6 +383,7 @@ private:
         frameBpm = hostBpm; framePpq = hostPpq + (double) posInBlock / sr * hostBpm / 60.0; framePlaying = hostPlaying;
         if (transportOverride) { frameBpm = overrideBpm; framePpq = overridePpq; framePlaying = overridePlaying; }   // playback
         if (!freezeAll) behaviour.step(frameBpm, framePpq, framePlaying); else for (auto& t : behaviour.triggers) t = 0;
+        effects.latch(frameBpm);
         for (int k = 0; k < 3; ++k) {
             for (int d = 0; d < 3; ++d) modIn[k][d] += behaviour.mod[k][d];
             if (behaviour.triggers[k] > 0) { trig[k] += behaviour.triggers[k]; strOut[k] = 1.0f; }

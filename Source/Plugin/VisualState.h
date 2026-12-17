@@ -57,7 +57,9 @@ struct VisualState {
     float ePhase[3] {}, eOut[3] {}, eRatio[3] {}, ePm = 0, eFbAmt = 0, eFbPeak = 0, eRho = 28, eR = 3.5f, eW[2] {}; int eNOsc = 1;
     // combined: monotonic event counters per engine (events each engine emitted)
     uint64_t engineEvents[3] {};
-    double audioTime = 0;          // seconds of audio processed (rates are measured in audio time)
+    double audioTime = 0;
+    // EFFECTS
+    bool fxOn[7] {}; float fxIn = 0, fxOut = 0, fxSatGain = 1, fxDistGain = 1, limGain = 1; int fxGrains = 0; uint64_t fxProtections = 0;          // seconds of audio processed (rates are measured in audio time)
     int gmAlgoName = 0; float gmDepth = 0, bhDepth = 0;
     // STATE RECORDING
     int recState = 0, recMode = 0, recScope = 15; bool recLoop = false, recFreeze = false;

@@ -27,6 +27,10 @@ juce::StringArray MatterAudioProcessor::choicesFor(int engine, const juce::Strin
         if (n == "mono") return {"POLY", "MONO"};
         if (n == "sharedChaos") return {"PER VOICE", "SHARED"};
     }
+    if (engine == 8) {
+        if (n == "dist.mode") return {"CLIP", "FOLD", "DIODE"};
+        if (n == "delay.division") return {"1/32", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/2"};
+    }
     if (engine == 5 && n == "ALGORITHM") { juce::StringArray a; for (int i = 0; i < kNumGlobalAlgorithms; ++i) a.add(globalAlgorithmName(i)); return a; }
     if (engine == 6) {
         if (n == "TYPE") { juce::StringArray a; for (int i = 0; i < kNumBehaviours; ++i) a.add(behaviourName(i)); return a; }
@@ -76,6 +80,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout MatterAudioProcessor::create
     addList(4, engines->morph.params.items.data(), engines->morph.params.count);
     addList(5, engines->globalMath.params.items.data(), engines->globalMath.params.count);
     addList(6, engines->behaviour.params.items.data(), engines->behaviour.params.count);
+    addList(8, engines->effects.params.items.data(), engines->effects.params.count);
 
     auto out = std::make_unique<AudioProcessorParameterGroup>("output", "OUTPUT", "|");
     for (int e = 0; e < 3; ++e) {
@@ -127,6 +132,7 @@ void MatterAudioProcessor::bindParameters() {
     bind(3, core.interaction.params.items.data(), core.interaction.params.count);
     bind(4, core.morph.params.items.data(), core.morph.params.count);
     bind(5, core.globalMath.params.items.data(), core.globalMath.params.count);
+    bind(8, core.effects.params.items.data(), core.effects.params.count);
     bind(6, core.behaviour.params.items.data(), core.behaviour.params.count);
     core.managedParams = true;     // engine parameters go through Global Morph
     for (int e = 0; e < 3; ++e) {
@@ -381,6 +387,12 @@ void MatterAudioProcessor::publishVisualState() {
         s.ePm = ev.pm; s.eFbAmt = ev.fbAmt; s.eFbPeak = ev.fbPeak; ev.fbPeak = 0; s.eRho = ev.rho; s.eR = ev.r; s.eW[0] = ev.w1; s.eW[1] = ev.w2; s.eNOsc = ev.nOsc;
         for (int e = 0; e < 3; ++e) s.engineEvents[e] = core.engineEvents[e];
         s.audioTime = (double) core.sampleClock() / sr;
+        auto& fxp = core.effects;
+        const float on[7] = {fxp.filterOn, fxp.satOn, fxp.distOn, fxp.grainOn, fxp.delayOn, fxp.reverbOn, fxp.stereoOn};
+        for (int k = 0; k < 7; ++k) s.fxOn[k] = on[k] >= 0.5f;
+        s.fxIn = fxp.meterIn; s.fxOut = fxp.meterOut; fxp.meterIn = fxp.meterOut = 0;
+        s.fxSatGain = fxp.satGain; s.fxDistGain = fxp.distGain; s.fxGrains = fxp.activeGrains; s.fxProtections = fxp.protections;
+        s.limGain = core.limiterMinGain; core.limiterMinGain = 1.0f;
         s.gmDepth = core.globalMath.depth; s.bhDepth = core.behaviour.on >= 0.5f ? core.behaviour.depth : 0.0f;
     }
     s.masterPeak[0] = s.masterPeak[1] = outPeak;

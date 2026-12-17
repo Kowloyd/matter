@@ -54,7 +54,7 @@ public:
 
     // parameter id helpers (shared with the editor)
     static juce::String paramId(int engine, const char* name);
-    static const char* engineKey(int engine) { static const char* k[] = {"matter", "organism", "entropy", "interaction", "morph", "math", "behaviour"}; return k[engine]; }
+    static const char* engineKey(int engine) { static const char* k[] = {"matter", "organism", "entropy", "interaction", "morph", "math", "behaviour", "output", "fx"}; return k[engine]; }
     static juce::StringArray choicesFor(int engine, const juce::String& name);
 
     // Global Morph scenes (message thread). Captured values are also saved with the project.

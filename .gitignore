@@ -5,6 +5,8 @@ build_mbtests
 build_rtests
 build_vtests
 build_ptests
+build_ftests
+Tests/out/effects_results.tsv
 Tests/out/preset_results.tsv
 Tests/out/visualizer_results.tsv
 Tests/out/recording_results.tsv

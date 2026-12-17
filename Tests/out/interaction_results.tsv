@@ -27,7 +27,7 @@ P5	all 18 routes at maximum: stable	PASS	8 notes for 8 s, every mod/event/audio 
 P5	all routes at maximum: no self-sustaining loop	PASS	RMS 5-6 s after the last note-off: 2.35e-04; event-loop hops blocked by the strength limit: 7646
 P5	audio / event / modulation routing are independent	PASS	audio-only run: 0 events routed, max modulation 0.0; modulation-only run: audio injection used: no
 P5	deterministic with all routes active	PASS	two runs, same seed, 3 s, compared sample by sample
-P5	CPU, 96 voices, 48 kHz: interaction overhead	PASS	all routes ON 39.3 % vs all OFF 79.4 % of one core
+P5	CPU, 96 voices, 48 kHz: interaction overhead	PASS	all routes ON 36.9 % vs all OFF 35.9 % of one core
 P5	MORPH interpolates continuous, switches discrete at midpoint	PASS	pos 0.00: CHAOS 0.10 DENSITY 0.20 MAT METAL; pos 0.75: CHAOS 0.30 DENSITY 0.38 MAT METAL; pos 1.50: CHAOS 0.50 DENSITY 0.55 MAT GLASS; pos 2.25: CHAOS 0.70 DENSITY 0.73 MAT GLASS; pos 3.00: CHAOS 0.90 DENSITY 0.90 MAT GLASS; 
 P5	MORPH amount 0 -> live host values	PASS	CHAOS 0.50, MATERIAL WOOD
 P5	MORPH amount 0.5 blends live and scene	PASS	CHAOS 0.300 (live 0.5, scene A 0.1)

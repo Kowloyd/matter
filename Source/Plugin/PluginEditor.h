@@ -239,6 +239,33 @@ private:
     void doExport();
 };
 
+// ---- EFFECTS page ----------------------------------------------------------------------
+// One rack module: ON switch in the header, knobs in a grid, an optional live display.
+class FxModule : public juce::Component {
+public:
+    FxModule(juce::AudioProcessorValueTreeState& a, const juce::String& title, const juce::String& subtitle, juce::Colour c, const juce::String& onId,
+             std::vector<std::pair<juce::String, juce::String>> controls, int cols, int displayHeight);
+    void resized() override; void paint(juce::Graphics& g) override;
+    std::function<void(juce::Graphics&, juce::Rectangle<float>)> display;
+    bool lit = false;
+private:
+    juce::String title, subtitle; juce::Colour colour; int cols, displayH;
+    std::unique_ptr<ParamControl> onSwitch;
+    juce::OwnedArray<ParamControl> knobs;
+};
+class EffectsPage : public juce::Component {
+public:
+    explicit EffectsPage(MatterAudioProcessor& p);
+    void resized() override; void paint(juce::Graphics& g) override;
+    void update(const VisualState& s);
+private:
+    MatterAudioProcessor& proc;
+    juce::OwnedArray<FxModule> modules;
+    VisualState st; float inLvl = 0, outLvl = 0, gr = 0;
+    float param(const char* key) const;
+    void drawCurve(juce::Graphics& g, juce::Rectangle<float> r, int mode, float drive, bool on, juce::Colour c, float makeup);
+};
+
 // ---- PRESETS page ----------------------------------------------------------------------
 class PresetsPage : public juce::Component, private juce::ChangeListener {
 public:
@@ -270,7 +297,7 @@ public:
     int current = 0;
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
-    static constexpr int kTabs = 7;
+    static constexpr int kTabs = 8;
 };
 
 class MatterAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer {
@@ -298,6 +325,7 @@ private:
     std::unique_ptr<ui::VisualizerPage> visualizerPage;
     std::unique_ptr<RecorderPage> recorderPage;
     std::unique_ptr<PresetsPage> presetsPage;
+    std::unique_ptr<EffectsPage> effectsPage;
     PageTabs tabs;
     VisualState state;
 

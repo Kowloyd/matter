@@ -101,7 +101,7 @@ public:
         // Also checks, at plugin level, that EXACT playback reproduces the recorded output bit for bit.
         {
             auto& R = proc.stateRecorder();
-            editor->showPage(5);
+            editor->showPage(6);
             std::map<uint64_t, float> live, played;
             auto block = [&](juce::MidiBuffer& m, std::map<uint64_t, float>* store) {
                 const uint64_t c0 = proc.synth().sampleClock();
@@ -137,6 +137,21 @@ public:
             std::printf("%s  plugin-level EXACT playback: %llu of %llu recorded samples identical (knobs moved meanwhile)\n",
                         compared == n && same == n ? "PASS" : "FAIL", (unsigned long long) same, (unsigned long long) n);
             R.stop(); { juce::MidiBuffer m; block(m, nullptr); }
+        }
+
+        // EFFECTS page: a factory preset through the full chain
+        {
+            for (const char* id : {"fx_filter_on", "fx_sat_on", "fx_dist_on", "fx_grain_on", "fx_delay_on", "fx_reverb_on", "fx_stereo_on"}) set(id, 1);
+            set("fx_filter_low", 4); set("fx_filter_high", -4); set("fx_sat_drive", 14); set("fx_dist_mode", 1); set("fx_dist_drive", 20); set("fx_dist_mix", 0.3f);
+            set("fx_grain_mix", 0.35f); set("fx_grain_pitch", 7); set("fx_delay_sync", 1); set("fx_delay_mix", 0.3f); set("fx_reverb_mix", 0.3f); set("fx_stereo_width", 1.4f);
+            editor->showPage(5);
+            for (int b = 0; b < 200; ++b) {
+                juce::MidiBuffer midi;
+                if (b % 50 == 0) for (int n : {45, 52, 57, 64}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 110), 0);
+                proc.processBlock(buf, midi); editor->refreshNow();
+            }
+            save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_effects.png"));
+            for (const char* id : {"fx_filter_on", "fx_sat_on", "fx_dist_on", "fx_grain_on", "fx_delay_on", "fx_reverb_on", "fx_stereo_on"}) set(id, 0);
         }
 
         // PRESETS: library operations, glitch-free recall, random state / mutation, A/B, history
@@ -206,7 +221,7 @@ public:
             pm.selectSlot(1); run(6); const auto b2 = proc.captureValues(); int bEq = 0; for (const auto& d : proc.registry()) bEq += std::abs(b2.at(d.key) - bState.at(d.key)) < 1e-4f;
             check(aEq == (int) proc.registry().size() && bEq == (int) proc.registry().size(), "A/B keeps two independent states", juce::String((int) pm.history.list().size()) + " history steps");
             pm.capture(0); pm.intensity = 0.8f; pm.mutate(); pm.mutate(); run(6);
-            editor->showPage(6); pm.dispatchPendingMessages(); run(4);
+            editor->showPage(7); pm.dispatchPendingMessages(); run(4);
             save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_presets.png"));
             tmp.deleteRecursively();
         }

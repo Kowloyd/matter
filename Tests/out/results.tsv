@@ -43,9 +43,9 @@ P3	stress (MPE): output sane	PASS	NaN/Inf 0, peak 0.891 (ceiling 0.891), DC offs
 P3	stress (MPE): zero heap allocations in process()	PASS	0 allocations during 6000 blocks
 P3	sample-accurate MIDI (note at offset 137)	PASS	MATTER first sample 138; ORGANISM first sample 137; ENTROPY first sample 137; 
 P3	disabling ENTROPY does not disturb the others	PASS	MATTER and ORGANISM buses bit-identical to a run without ENTROPY; ENTROPY fades out in 10 ms (later RMS 3.7e-02)
-P3	CPU worst case (96 voices), buffer 256	PASS	44.1k:40% 48.0k:43% 88.2k:67% 96.0k:73% 176.4k:149% 192.0k:156% (mean load of ONE core)
-P3	CPU worst case at 48 kHz, buffer sizes	PASS	32:48% 64:40% 128:41% 256:37% 512:38% 1024:49% 
-P3	CPU per engine (32 voices each, 48k)	PASS	MATTER 9.0%  ORGANISM 3.5%  ENTROPY 34.2%  
-P3	CPU governor at 176.4 kHz	PASS	governor shed voices in 7 steps -> 42 voices left sounding, load 68% (target 70%)
-P3	CPU governor at 192.0 kHz	PASS	governor shed voices in 10 steps -> 33 voices left sounding, load 77% (target 70%)
-P3	CPU typical (8 notes per engine), 48 kHz	PASS	31 voices sounding, mean 11.0%, worst block 15.5% of one core
+P3	CPU worst case (96 voices), buffer 256	PASS	44.1k:34% 48.0k:37% 88.2k:69% 96.0k:75% 176.4k:137% 192.0k:147% (mean load of ONE core)
+P3	CPU worst case at 48 kHz, buffer sizes	PASS	32:37% 64:38% 128:38% 256:38% 512:38% 1024:39% 
+P3	CPU per engine (32 voices each, 48k)	PASS	MATTER 6.4%  ORGANISM 2.8%  ENTROPY 28.7%  
+P3	CPU governor at 176.4 kHz	PASS	governor shed voices in 8 steps -> 39 voices left sounding, load 70% (target 70%)
+P3	CPU governor at 192.0 kHz	PASS	governor shed voices in 9 steps -> 36 voices left sounding, load 79% (target 70%)
+P3	CPU typical (8 notes per engine), 48 kHz	PASS	31 voices sounding, mean 10.0%, worst block 11.5% of one core

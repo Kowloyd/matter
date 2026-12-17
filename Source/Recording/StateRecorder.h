@@ -231,7 +231,7 @@ private:
     uint64_t recStartLive = 0, lastFrame = 0;
     int obsCounter = 0;
     std::array<float, GlobalMorph::kMaxParams> lastEngineParam {};
-    std::array<float, 128> lastGlobalParam {};
+    std::array<float, 192> lastGlobalParam {};
     struct IoState { float mod[3]; int triggers; float strength; bool audio; };
     IoState lastIo[3] {};
     struct SlotState { bool enabled, mute; float volume, pan; int channel; };
@@ -247,7 +247,7 @@ private:
     uint64_t playStart = 0, playCursor = 0, pauseFrames = 0;
     size_t evCursor = 0, midiCursor = 0, audioCursor = 0;
     std::array<float, GlobalMorph::kMaxParams> playEngineParam {};
-    std::array<float, 128> playGlobalParam {};
+    std::array<float, 192> playGlobalParam {};
     IoState playIo[3] {};
     SlotState playSlot[3] {};
 

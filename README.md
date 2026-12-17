@@ -14,9 +14,10 @@ framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Stand
 | `Source/Mathematics/GlobalMathematics.h` | Global Mathematics generator (6 algorithms, 3 control channels + events) |
 | `Source/Behaviour` | Behaviour module (REPEAT, DRIFT, MUTATE, COLLISION, BURST, DISSOLVE; DAW sync / free) |
 | `Source/Recording` | State Recorder: initial full-state snapshot + sample-stamped inputs, EXACT / REGENERATE playback, loop, pause, capture / recall, freeze, JSON export |
+| `Source/Effects` | global effects chain: multiband filter, saturation, distortion, granular, delay, reverb, stereo |
 | `Source/Presets` | parameter registry (stable keys), presets + text file format, 28 factory presets, Random State / Mutation generator, history |
 | `Source/Plugin` | JUCE processor, editor, look-and-feel, visualizers, lock-free GUI state |
-| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests), `visualizer_tests.cpp` (15 visualizer-data tests), `preset_tests.cpp` (30 preset / random / mutation tests) |
+| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests), `visualizer_tests.cpp` (15 visualizer-data tests), `preset_tests.cpp` (30 preset / random / mutation tests), `effects_tests.cpp` (23 effects tests) |
 | `Tools` | `HostTest` (loads the built VST3 like a DAW, 28 tests), `Snapshot` (renders the GUI to PNG) |
 
 ## Build
@@ -43,6 +44,7 @@ g++ -std=c++17 -O3 -march=native -o build_mbtests Tests/math_behaviour_tests.cpp
 g++ -std=c++17 -O3 -march=native -o build_rtests Tests/recording_tests.cpp && ./build_rtests Tests/out/recording_results.tsv
 g++ -std=c++17 -O3 -march=native -o build_vtests Tests/visualizer_tests.cpp && ./build_vtests Tests/out/visualizer_results.tsv
 g++ -std=c++17 -O3 -march=native -o build_ptests Tests/preset_tests.cpp && ./build_ptests Tests/out/preset_results.tsv
+g++ -std=c++17 -O3 -march=native -o build_ftests Tests/effects_tests.cpp && ./build_ftests Tests/out/effects_results.tsv
 python3 Tests/analysis.py Tests/out
 build/MatterHostTest_artefacts/Release/MatterHostTest build/MATTER_artefacts/Release/VST3/MATTER.vst3
 ```
@@ -98,3 +100,19 @@ the audio bit-identical).
   three event routes, Behaviour always has a target). The same seed gives the same result.
   FREEZE keeps chosen systems as they are; mutation intensity 0–100 %; RESET; four capture
   slots; A/B; a mutation history with undo / redo / jump.
+
+## Effects
+
+Global chain after the engine mix: MULTIBAND FILTER (3 bands, Linkwitz-Riley 24 dB, flat at
+0 dB) -> SATURATION (ADAA tanh, tone tilt) -> DISTORTION (CLIP / FOLD / DIODE, ADAA) -> GRANULAR
+(32 grains, pitch, scatter, spread) -> DELAY (free / tempo-synced, damping, ping-pong) -> REVERB
+(8-line FDN, RT60 0.3-20 s, damping, modulation, pre-delay) -> STEREO (width, Haas, bass mono,
+balance) -> FX OUTPUT -> master gain and limiter.
+
+* Gain staging: SATURATION and DISTORTION have automatic make-up gain (the level stays the same
+  while DRIVE changes); granular output is normalised to grain overlap.
+* Protection: feedback is capped at 0.95, loops are tanh-bounded and DC-blocked, and the reverb
+  gains are derived from RT60 with orthogonal mixing, so the loops cannot run away. A
+  non-finite value clears the effect states.
+* All effects OFF is an exact bypass. The effects are block-size independent and part of the
+  state recording (EXACT playback stays bit-identical).

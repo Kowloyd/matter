@@ -374,7 +374,7 @@ void InteractionPage::update(const VisualState& s) {
 }
 
 void PageTabs::paint(juce::Graphics& g) {
-    static const char* names[kTabs] = {"ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "VISUALIZER", "RECORDER", "PRESETS"};
+    static const char* names[kTabs] = {"ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "VISUALIZER", "EFFECTS", "RECORDER", "PRESETS"};
     const float w = (float) getWidth() / kTabs;
     for (int i = 0; i < kTabs; ++i) {
         auto r = juce::Rectangle<float>(i * w, 0, w, (float) getHeight()).reduced(3, 2);
@@ -385,7 +385,7 @@ void PageTabs::paint(juce::Graphics& g) {
         const juce::Point<float> lc {r.getX() + 12, r.getCentreY()};
         if (on) { g.setColour(col::amber.withAlpha(0.3f)); g.fillEllipse(lc.x - 7, lc.y - 7, 14, 14); }
         g.setColour(on ? col::amber : col::amberDim); g.fillEllipse(lc.x - 3.5f, lc.y - 3.5f, 7, 7);
-        g.setColour(on ? juce::Colour(0xff1c1e1f) : juce::Colour(0xff34383a)); g.setFont(font(10.0f));
+        g.setColour(on ? juce::Colour(0xff1c1e1f) : juce::Colour(0xff34383a)); g.setFont(font(9.0f));
         g.drawText(names[i], r.withTrimmedLeft(22), juce::Justification::centredLeft);
     }
 }
@@ -1014,6 +1014,168 @@ void RecorderPage::update(const VisualState& s) {
     repaint(getLocalBounds().withTrimmedTop(36 + 150 + 4 + 300 + 8));
 }
 
+// ------------------------------------------------------------------------------------ EFFECTS page
+FxModule::FxModule(juce::AudioProcessorValueTreeState& a, const juce::String& t, const juce::String& sub, juce::Colour c, const juce::String& onId,
+                   std::vector<std::pair<juce::String, juce::String>> controls, int columns, int displayHeight)
+    : title(t), subtitle(sub), colour(c), cols(columns), displayH(displayHeight) {
+    if (onId.isNotEmpty()) { onSwitch = std::make_unique<ParamControl>(a, onId, "ON", true); addAndMakeVisible(*onSwitch); }
+    for (auto& [id, label] : controls) addAndMakeVisible(knobs.add(new ParamControl(a, id, label, true)));
+}
+void FxModule::resized() {
+    auto r = getLocalBounds().reduced(8, 6);
+    auto head = r.removeFromTop(30);
+    if (onSwitch) onSwitch->setBounds(head.removeFromRight(70));
+    r.removeFromTop(4);
+    if (displayH > 0) r.removeFromTop(displayH + 6);
+    const int cw = r.getWidth() / cols, ch = 74;
+    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setBounds(r.getX() + (i % cols) * cw, r.getY() + (i / cols) * ch, cw, ch);
+}
+void FxModule::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    drawPlate(g, r);
+    g.setColour(colour); g.fillRect(r.getX() + 8, r.getY() + 10, 4.0f, 22.0f);
+    g.setColour(col::silk); g.setFont(font(12.0f)); g.drawText(title, r.reduced(18, 8).withHeight(14), juce::Justification::topLeft);
+    g.setColour(col::silkDim); g.setFont(font(7.5f)); g.drawFittedText(subtitle, r.reduced(18, 8).withTrimmedTop(15).withHeight(11).withTrimmedRight(onSwitch ? 96.0f : 0.0f).toNearestInt(), juce::Justification::topLeft, 1, 0.85f);
+    const juce::Point<float> lc {r.getRight() - (onSwitch ? 86.0f : 16.0f), r.getY() + 14};
+    if (lit) { g.setColour(colour.withAlpha(0.35f)); g.fillEllipse(lc.x - 7, lc.y - 7, 14, 14); }
+    g.setColour(lit ? colour : colour.withBrightness(0.25f)); g.fillEllipse(lc.x - 3.5f, lc.y - 3.5f, 7, 7);
+    if (displayH > 0 && display) {
+        auto d = r.reduced(8, 6).withTrimmedTop(34).withHeight((float) displayH);
+        drawWindow(g, d, juce::Colour(0xff0f0d0a));
+        juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(d.reduced(3).toNearestInt());
+        display(g, d.reduced(8, 6));
+        drawGlass(g, d);
+    }
+}
+
+static juce::String fxId(const char* name) { return MatterAudioProcessor::paramId(8, name); }
+float EffectsPage::param(const char* name) const {
+    if (auto* p = proc.apvts.getParameter(fxId(name))) return p->convertFrom0to1(p->getValue());
+    return 0.0f;
+}
+EffectsPage::EffectsPage(MatterAudioProcessor& p) : proc(p) {
+    auto& a = p.apvts;
+    auto I = [](const char* n) { return fxId(n); };
+    auto* mb = modules.add(new FxModule(a, "MULTIBAND FILTER", "3 BANDS / LINKWITZ-RILEY 24 dB", col::kashmir, I("filter.on"),
+        {{I("filter.low"), "LOW"}, {I("filter.mid"), "MID"}, {I("filter.high"), "HIGH"}, {I("filter.lowXover"), "LOW X"}, {I("filter.highXover"), "HIGH X"}}, 3, 92));
+    mb->display = [this](juce::Graphics& g, juce::Rectangle<float> r) {   // magnitude of the 3-band split from the current settings
+        const float gl = std::pow(10.0f, param("filter.low") / 20), gm = std::pow(10.0f, param("filter.mid") / 20), gh = std::pow(10.0f, param("filter.high") / 20);
+        const float f1 = param("filter.lowXover"), f2 = param("filter.highXover");
+        auto xOf = [&](float f) { return r.getX() + r.getWidth() * std::log(f / 20.0f) / std::log(1000.0f); };
+        auto yOf = [&](float dbv) { return r.getCentreY() - dbv / 30.0f * r.getHeight() * 0.5f * 1.4f; };
+        g.setColour(col::amberDim.withAlpha(0.35f)); for (float f : {100.f, 1000.f, 10000.f}) g.drawVerticalLine((int) xOf(f), r.getY(), r.getBottom());
+        g.drawHorizontalLine((int) yOf(0), r.getX(), r.getRight());
+        juce::Path pth;
+        for (int i = 0; i <= 120; ++i) {
+            const float f = 20.0f * std::pow(1000.0f, i / 120.0f);
+            const float a1 = std::pow(f / f1, 4.0f), a2 = std::pow(f / f2, 4.0f);
+            const float lo = 1 / (1 + a1), hiRest = a1 / (1 + a1), mid = hiRest / (1 + a2), hi = hiRest * a2 / (1 + a2);
+            const float m = gl * lo + gm * mid + gh * hi;
+            const auto pt = juce::Point<float>(xOf(f), yOf(20 * std::log10(std::max(m, 1e-4f))));
+            if (i == 0) pth.startNewSubPath(pt); else pth.lineTo(pt);
+        }
+        g.setColour(st.fxOn[0] ? col::kashmir.brighter(0.4f) : col::silkDim); g.strokePath(pth, juce::PathStrokeType(1.8f));
+    };
+    auto* sat = modules.add(new FxModule(a, "SATURATION", "TAPE-LIKE / ANTI-ALIASED / AUTO GAIN", col::amber, I("sat.on"),
+        {{I("sat.drive"), "DRIVE"}, {I("sat.tone"), "TONE"}, {I("sat.mix"), "MIX"}}, 3, 92));
+    sat->display = [this](juce::Graphics& g, juce::Rectangle<float> r) { drawCurve(g, r, 0, std::pow(10.0f, param("sat.drive") / 20), st.fxOn[1], col::amber, st.fxSatGain); };
+    auto* dist = modules.add(new FxModule(a, "DISTORTION", "CLIP / FOLD / DIODE / AUTO GAIN", col::terracotta, I("dist.on"),
+        {{I("dist.mode"), "MODE"}, {I("dist.drive"), "DRIVE"}, {I("dist.tone"), "TONE"}, {I("dist.mix"), "MIX"}}, 3, 92));
+    dist->display = [this](juce::Graphics& g, juce::Rectangle<float> r) { drawCurve(g, r, 1 + (int) param("dist.mode"), std::pow(10.0f, param("dist.drive") / 20), st.fxOn[2], col::terracotta, st.fxDistGain); };
+    auto* grain = modules.add(new FxModule(a, "GRANULAR", "UP TO 32 GRAINS / 2.5 s BUFFER", col::petrolGlow, I("grain.on"),
+        {{I("grain.density"), "DENSITY"}, {I("grain.size"), "SIZE"}, {I("grain.pitch"), "PITCH"}, {I("grain.scatter"), "SCATTER"}, {I("grain.spread"), "SPREAD"}, {I("grain.mix"), "MIX"}}, 3, 44));
+    grain->display = [this](juce::Graphics& g, juce::Rectangle<float> r) {
+        const float w = r.getWidth() / 32.0f;
+        for (int i = 0; i < 32; ++i) { g.setColour(i < st.fxGrains ? col::petrolGlow : col::petrol.withAlpha(0.25f)); g.fillRect(r.getX() + i * w + 1, r.getY() + 4, w - 2, r.getHeight() - 16); }
+        g.setColour(col::silkDim); g.setFont(font(8.0f)); g.drawText("ACTIVE GRAINS " + juce::String(st.fxGrains), r, juce::Justification::bottomLeft);
+    };
+    modules.add(new FxModule(a, "DELAY", "FREE / TEMPO SYNC / PING-PONG / BOUNDED FEEDBACK", col::amber, I("delay.on"),
+        {{I("delay.time"), "TIME"}, {I("delay.feedback"), "FEEDBACK"}, {I("delay.damp"), "DAMP"}, {I("delay.mix"), "MIX"}, {I("delay.division"), "DIVISION"}, {I("delay.sync"), "SYNC"}, {I("delay.pingpong"), "P-PONG"}}, 4, 0));
+    auto* rv = modules.add(new FxModule(a, "REVERB", "8-LINE FEEDBACK DELAY NETWORK", col::kashmir, I("reverb.on"),
+        {{I("reverb.size"), "SIZE"}, {I("reverb.decay"), "DECAY"}, {I("reverb.damp"), "DAMP"}, {I("reverb.predelay"), "PRE-DELAY"}, {I("reverb.mod"), "MOD"}, {I("reverb.mix"), "MIX"}}, 3, 26));
+    rv->display = [this](juce::Graphics& g, juce::Rectangle<float> r) {
+        const float rt = 0.3f * std::pow(20.0f / 0.3f, param("reverb.decay"));
+        g.setColour(col::silk); g.setFont(font(9.0f));
+        g.drawText("RT60 " + juce::String(rt, rt < 10 ? 2 : 1) + " s   /   PRE-DELAY " + juce::String((int) (param("reverb.predelay") * 200)) + " ms", r, juce::Justification::centredLeft);
+    };
+    modules.add(new FxModule(a, "STEREO SPATIAL", "WIDTH / HAAS / BASS MONO / BALANCE", col::petrolGlow, I("stereo.on"),
+        {{I("stereo.width"), "WIDTH"}, {I("stereo.haas"), "HAAS"}, {I("stereo.bassMono"), "BASS MONO"}, {I("stereo.balance"), "BALANCE"}}, 4, 0));
+    auto* outM = modules.add(new FxModule(a, "OUTPUT", "FX OUTPUT / LIMITER / PROTECTION", col::silk, {}, {{I("output"), "FX OUT"}}, 1, 150));
+    outM->display = [this](juce::Graphics& g, juce::Rectangle<float> r) {
+        auto bar = [&](int i, const juce::String& name, float v, juce::Colour c, const juce::String& txt) {
+            auto b = juce::Rectangle<float>(r.getX(), r.getY() + i * 34.0f, r.getWidth(), 30);
+            g.setColour(col::silkDim); g.setFont(font(8.0f)); g.drawText(name, b.withHeight(11), juce::Justification::topLeft);
+            g.setColour(col::silk); g.setFont(font(8.0f, false)); g.drawText(txt, b.withHeight(11), juce::Justification::topRight);
+            auto m = b.withTrimmedTop(14).withHeight(10);
+            g.setColour(juce::Colour(0xff0a0c0d)); g.fillRect(m); g.setColour(c); g.fillRect(m.withWidth(m.getWidth() * juce::jlimit(0.0f, 1.0f, v)));
+        };
+        auto lv = [](float x) { return juce::jlimit(0.0f, 1.0f, (20 * std::log10(std::max(x, 1e-5f)) + 60) / 60); };
+        auto dbs = [](float x) { return x > 1e-5f ? juce::String(20 * std::log10(x), 1) + " dB" : juce::String("-inf"); };
+        bar(0, "FX IN", lv(inLvl), col::amber, dbs(inLvl));
+        bar(1, "FX OUT", lv(outLvl), col::amber, dbs(outLvl));
+        bar(2, "LIMITER", juce::jlimit(0.0f, 1.0f, gr / 12.0f), col::terracotta, gr > 0.05f ? "-" + juce::String(gr, 1) + " dB" : juce::String("0 dB"));
+        g.setColour(st.fxProtections ? col::terracotta : col::amberDim); g.fillEllipse(r.getX(), r.getBottom() - 14, 9, 9);
+        g.setColour(col::silkDim); g.setFont(font(8.0f)); g.drawText("PROTECTION EVENTS " + juce::String((juce::int64) st.fxProtections), r.withTrimmedLeft(14).withTrimmedTop(r.getHeight() - 16), juce::Justification::centredLeft);
+    };
+    for (auto* m : modules) addAndMakeVisible(m);
+}
+// static transfer curve of a saturation / distortion stage at its drive (what the DSP applies)
+void EffectsPage::drawCurve(juce::Graphics& g, juce::Rectangle<float> r, int mode, float drive, bool on, juce::Colour c, float makeup) {
+    g.setColour(col::amberDim.withAlpha(0.35f)); g.drawHorizontalLine((int) r.getCentreY(), r.getX(), r.getRight()); g.drawVerticalLine((int) r.getCentreX(), r.getY(), r.getBottom());
+    juce::Path pth;
+    for (int i = 0; i <= 100; ++i) {
+        const float x = -1.0f + 2.0f * i / 100.0f, v = x * drive;
+        float y = mode == 0 ? std::tanh(v) : mode == 1 ? juce::jlimit(-1.0f, 1.0f, v) : mode == 2 ? std::sin(v) : std::tanh(v + 0.35f) - 0.33638f;
+        const auto pt = juce::Point<float>(r.getCentreX() + x * r.getWidth() * 0.45f, r.getCentreY() - juce::jlimit(-1.2f, 1.2f, y) * r.getHeight() * 0.42f);
+        if (i == 0) pth.startNewSubPath(pt); else pth.lineTo(pt);
+    }
+    g.setColour(on ? c : col::silkDim); g.strokePath(pth, juce::PathStrokeType(1.8f));
+    g.setColour(col::silkDim); g.setFont(font(8.0f));
+    g.drawText("TRANSFER", r, juce::Justification::topLeft);
+    g.drawText("MAKE-UP " + juce::String(20 * std::log10(std::max(1e-4f, makeup)), 1) + " dB", r, juce::Justification::bottomRight);
+}
+void EffectsPage::resized() {
+    auto r = getLocalBounds();
+    r.removeFromTop(36);
+    r.removeFromTop(46);                                   // signal-flow strip (painted)
+    auto row1 = r.removeFromTop((r.getHeight() - 8) / 2), row2 = r.withTrimmedTop(8);
+    const int w1 = (row1.getWidth() - 24) / 4;
+    for (int i = 0; i < 4; ++i) { modules[i]->setBounds(row1.removeFromLeft(w1)); row1.removeFromLeft(8); }
+    const int w2[4] = {352, 252, 252, 0};
+    for (int i = 4; i < 8; ++i) { modules[i]->setBounds(i < 7 ? row2.removeFromLeft(w2[i - 4]) : row2); row2.removeFromLeft(8); }
+}
+void EffectsPage::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(col::silk); g.setFont(font(17.0f)); g.drawText("EFFECTS", r.withHeight(28), juce::Justification::centredLeft);
+    g.setColour(col::silkDim); g.setFont(font(9.0f));
+    g.drawText("GLOBAL CHAIN AFTER THE ENGINE MIX  /  GAIN-STAGED, BOUNDED FEEDBACK, PROTECTED  /  ALL OFF = EXACT BYPASS", r.withHeight(28).withTrimmedLeft(110), juce::Justification::centredLeft);
+    // signal flow
+    auto flow = juce::Rectangle<float>(0, 36, r.getWidth(), 38);
+    static const char* names[] = {"ENGINES", "MULTIBAND", "SATURATION", "DISTORTION", "GRANULAR", "DELAY", "REVERB", "STEREO", "LIMITER"};
+    const float w = flow.getWidth() / 9.0f;
+    for (int i = 0; i < 9; ++i) {
+        auto b = juce::Rectangle<float>(flow.getX() + i * w, flow.getY(), w - 18, flow.getHeight()).reduced(0, 4);
+        const bool on = i == 0 || i == 8 || st.fxOn[i - 1];
+        g.setColour(on ? juce::Colour(0xff1a1f20) : juce::Colour(0xff15181a)); g.fillRoundedRectangle(b, 3);
+        g.setColour(on ? (i == 0 || i == 8 ? col::silk : col::amber) : col::panelLine); g.drawRoundedRectangle(b, 3, 1.2f);
+        g.setFont(font(8.5f)); g.setColour(on ? col::silk : col::silkDim); g.drawText(names[i], b, juce::Justification::centred);
+        if (i < 8) {
+            const float y = b.getCentreY(), x0 = b.getRight() + 3, x1 = b.getRight() + 15;
+            g.setColour(col::silkDim); g.drawLine(x0, y, x1, y, 1.2f);
+            juce::Path head; head.addTriangle(x1, y, x1 - 5, y - 3, x1 - 5, y + 3); g.fillPath(head);
+        }
+    }
+}
+void EffectsPage::update(const VisualState& s) {
+    st = s;
+    inLvl = std::max(s.fxIn, inLvl * 0.85f); outLvl = std::max(s.fxOut, outLvl * 0.85f);
+    gr = std::max(-20.0f * std::log10(std::max(1e-4f, s.limGain)), gr * 0.9f);
+    for (int i = 0; i < 7; ++i) modules[i]->lit = s.fxOn[i];
+    modules[7]->lit = true;
+    for (auto* m : modules) m->repaint();
+    repaint(getLocalBounds().withTrimmedTop(36).withHeight(40));
+}
+
 // ------------------------------------------------------------------------------------ preset UI
 void RowList::paint(juce::Graphics& g) {
     auto r = getLocalBounds().toFloat();
@@ -1328,6 +1490,7 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     visualizerPage = std::make_unique<ui::VisualizerPage>(); content.addChildComponent(*visualizerPage);
     recorderPage = std::make_unique<RecorderPage>(p); content.addChildComponent(*recorderPage);
     presetsPage = std::make_unique<PresetsPage>(p); content.addChildComponent(*presetsPage);
+    effectsPage = std::make_unique<EffectsPage>(p); content.addChildComponent(*effectsPage);
     content.addAndMakeVisible(tabs);
     tabs.setBounds(212, 14, 790, 30);
     tabs.onSelect = [this](int i) { showPage(i); };
@@ -1341,6 +1504,7 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     visualizerPage->setBounds(interactionPage->getBounds());
     recorderPage->setBounds(interactionPage->getBounds());
     presetsPage->setBounds(interactionPage->getBounds());
+    effectsPage->setBounds(interactionPage->getBounds());
     setResizable(true, true);
     setResizeLimits(kW / 2, kH / 2, kW * 3 / 2, kH * 3 / 2);
     getConstrainer()->setFixedAspectRatio((double) kW / kH);
@@ -1360,8 +1524,9 @@ void MatterAudioProcessorEditor::showPage(int page) {
     mathPage->setVisible(page == 2);
     behaviourPage->setVisible(page == 3);
     visualizerPage->setVisible(page == 4);
-    recorderPage->setVisible(page == 5);
-    presetsPage->setVisible(page == 6);
+    effectsPage->setVisible(page == 5);
+    recorderPage->setVisible(page == 6);
+    presetsPage->setVisible(page == 7);
 }
 void MatterAudioProcessorEditor::timerCallback() {
     if (!proc.visual.read(state)) return;
@@ -1371,7 +1536,8 @@ void MatterAudioProcessorEditor::timerCallback() {
         case 2: mathPage->update(state); break;
         case 3: behaviourPage->update(state); break;
         case 4: visualizerPage->update(state); break;
-        case 5: recorderPage->update(state); break;
+        case 5: effectsPage->update(state); break;
+        case 6: recorderPage->update(state); break;
         default: break;   // PRESETS: updated by the preset manager's change messages
     }
     master->update(state);

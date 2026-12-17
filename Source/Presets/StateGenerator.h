@@ -25,7 +25,7 @@
 namespace matter {
 
 struct GenScope {
-    bool group[kNumGroups] {true, true, true, true, false, true, true, false};   // morph and output off
+    bool group[kNumGroups] {true, true, true, true, false, true, true, false, false};   // morph, output, effects off
     bool any() const { for (bool b : group) if (b) return true; return false; }
 };
 

@@ -9,7 +9,7 @@ namespace matter {
 inline void forEachSynthParam(MatterSynth& s, const std::function<void(const std::string&, float*)>& f) {
     auto walk = [&](int g, auto& list) { for (int i = 0; i < list.count; ++i) f(paramKey(g, list.items[(size_t) i].name), list.items[(size_t) i].value); };
     walk(G_MATTER, s.matterE.params); walk(G_ORGANISM, s.organismE.params); walk(G_ENTROPY, s.entropyE.params);
-    walk(G_INTERACTION, s.interaction.params); walk(G_MORPH, s.morph.params); walk(G_MATH, s.globalMath.params); walk(G_BEHAVIOUR, s.behaviour.params);
+    walk(G_INTERACTION, s.interaction.params); walk(G_MORPH, s.morph.params); walk(G_MATH, s.globalMath.params); walk(G_BEHAVIOUR, s.behaviour.params); walk(G_FX, s.effects.params);
 }
 inline void applyValuesToSynth(MatterSynth& s, const Values& v) {
     forEachSynthParam(s, [&](const std::string& k, float* p) { auto it = v.find(k); if (it != v.end()) *p = it->second; });

@@ -11,9 +11,9 @@
 namespace matter {
 
 // groups: 0 MATTER, 1 ORGANISM, 2 ENTROPY, 3 INTERACTION, 4 MORPH, 5 MATHEMATICS, 6 BEHAVIOUR, 7 OUTPUT
-enum ParamGroup { G_MATTER = 0, G_ORGANISM, G_ENTROPY, G_INTERACTION, G_MORPH, G_MATH, G_BEHAVIOUR, G_OUTPUT, kNumGroups };
-inline const char* groupKey(int g) { static const char* k[] = {"matter", "organism", "entropy", "interaction", "morph", "math", "behaviour", "output"}; return k[g]; }
-inline const char* groupTitle(int g) { static const char* k[] = {"MATTER", "ORGANISM", "ENTROPY", "INTERACTION", "MORPH", "MATHEMATICS", "BEHAVIOUR", "OUTPUT"}; return k[g]; }
+enum ParamGroup { G_MATTER = 0, G_ORGANISM, G_ENTROPY, G_INTERACTION, G_MORPH, G_MATH, G_BEHAVIOUR, G_OUTPUT, G_FX, kNumGroups };
+inline const char* groupKey(int g) { static const char* k[] = {"matter", "organism", "entropy", "interaction", "morph", "math", "behaviour", "output", "fx"}; return k[g]; }
+inline const char* groupTitle(int g) { static const char* k[] = {"MATTER", "ORGANISM", "ENTROPY", "INTERACTION", "MORPH", "MATHEMATICS", "BEHAVIOUR", "OUTPUT", "EFFECTS"}; return k[g]; }
 
 // "<group>_<name>" lower case, every non-alphanumeric run -> one '_', no trailing '_'
 inline std::string paramKey(int group, const char* name) {
@@ -49,7 +49,7 @@ inline std::vector<ParamDesc> describeParameters(const MatterSynth& s) {
         }
     };
     add(G_MATTER, s.matterE.params); add(G_ORGANISM, s.organismE.params); add(G_ENTROPY, s.entropyE.params);
-    add(G_INTERACTION, s.interaction.params); add(G_MORPH, s.morph.params); add(G_MATH, s.globalMath.params); add(G_BEHAVIOUR, s.behaviour.params);
+    add(G_INTERACTION, s.interaction.params); add(G_MORPH, s.morph.params); add(G_MATH, s.globalMath.params); add(G_BEHAVIOUR, s.behaviour.params); add(G_FX, s.effects.params);
     for (int e = 0; e < 3; ++e) {
         const std::string k = groupKey(e);
         d.push_back({k + "_on", G_OUTPUT, 0, 1, 1, true, "on"});
