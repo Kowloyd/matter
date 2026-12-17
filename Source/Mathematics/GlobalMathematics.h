@@ -237,7 +237,7 @@ private:
     void bands(const float* f, bool adaptive) {
         for (int c = 0; c < 3; ++c) {
             float s = 0; int n = 0;
-            for (int y = 0; y < 16; ++y) for (int x = c * 16 / 3; x < (c + 1) * 16 / 3 + (c == 2 ? 1 : 0); ++x) { s += f[y * 16 + x]; ++n; }
+            for (int y = 0; y < 16; ++y) for (int x = c * 16 / 3; x < (c + 1) * 16 / 3; ++x) { s += f[y * 16 + x]; ++n; }   // columns 0-4, 5-9, 10-15
             float m = s / (float) std::max(1, n);
             if (adaptive) { bandMax[c] = std::max(bandMax[c] * 0.999f, m); m = m / bandMax[c]; }
             setOut(c, 2.0f * m - 1.0f);

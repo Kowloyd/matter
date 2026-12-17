@@ -323,7 +323,7 @@ private:
         for (auto& g : grains) {
             if (!g.on) continue;
             ++act;
-            const int i0 = (int) g.pos; const float fr = (float) (g.pos - i0); const int i1 = (i0 + 1) % grainLen;
+            const int i0 = ((int) g.pos) % grainLen; const float fr = (float) (g.pos - std::floor(g.pos)); const int i1 = (i0 + 1) % grainLen;
             const float sl = grainBuf[0][(size_t) i0] + fr * (grainBuf[0][(size_t) i1] - grainBuf[0][(size_t) i0]);
             const float srr = grainBuf[1][(size_t) i0] + fr * (grainBuf[1][(size_t) i1] - grainBuf[1][(size_t) i0]);
             const float w = 0.5f - 0.5f * std::cos(kTwoPi * g.t / g.len);
@@ -348,7 +348,8 @@ private:
     }
     float readDelay(int c, float d) const {
         float rp = (float) dw - d; while (rp < 0) rp += (float) delayLen;
-        const int i0 = (int) rp; const float fr = rp - (float) i0;
+        int i0 = (int) rp; const float fr = rp - (float) i0;
+        if (i0 >= delayLen) i0 -= delayLen;
         const float a = delayBuf[c][(size_t) i0], b = delayBuf[c][(size_t) ((i0 + 1) % delayLen)];
         return a + fr * (b - a);
     }
@@ -384,7 +385,8 @@ private:
             if (depth > 0.0f) {
                 const float d = lineDelay[i] + depth * (float) std::sin(modPhase * (1.0 + 0.17 * i) + i);
                 float rpos = (float) lw[i] - d; while (rpos < 0) rpos += (float) lineLen;
-                const int i0 = (int) rpos; const float fr = rpos - (float) i0;
+                int i0 = (int) rpos; const float fr = rpos - (float) i0;
+                if (i0 >= lineLen) i0 -= lineLen;                 // -epsilon + length can round up to length
                 v = L_[(size_t) i0] + fr * (L_[(size_t) ((i0 + 1) % lineLen)] - L_[(size_t) i0]);
             } else { int rp = lw[i] - (int) lineDelay[i]; if (rp < 0) rp += lineLen; v = L_[(size_t) rp]; }
             o[i] = (p.reverbDamp < 0.01f ? v : rvDamp[i].lp(v)) * lineGain[i];
