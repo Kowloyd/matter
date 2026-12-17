@@ -1,4 +1,5 @@
 // MATTER — Global Mathematics & Behaviour test suite.
+#include "TestConfig.h"
 #include "../Source/Core/MatterSynth.h"
 #include <cstdio>
 #include <cstdarg>
@@ -368,7 +369,7 @@ static void testSystem() {
             render(*s, ev, 0.5); return render(*s, {}, 2.0).meanLoad;
         };
         const double a = cpu(false), b = cpu(true);
-        result("CPU, 96 voices, 48 kHz", b < 0.7, fmt("engines only %.1f %%; + GM (reaction-diffusion, max speed) + behaviour + all routes %.1f %% of one core", a * 100, b * 100));
+        result("CPU, 96 voices, 48 kHz", b < 0.7 * matter_test::cpuTolerance(), fmt("engines only %.1f %%; + GM (reaction-diffusion, max speed) + behaviour + all routes %.1f %% of one core", a * 100, b * 100));
     }
 }
 

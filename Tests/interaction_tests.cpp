@@ -1,6 +1,7 @@
 // MATTER — Interaction Matrix & Global Morph test suite.
 // Every route must (1) change the destination, (2) leave the source untouched where the
 // route is one-way, (3) carry exactly what the specification says, (4) stay stable.
+#include "TestConfig.h"
 #include "../Source/Core/MatterSynth.h"
 #include <cstdio>
 #include <cstdarg>
@@ -262,7 +263,7 @@ static void testStabilityAndIndependence() {
         auto t = make(1); t->organismE.playMode = 1; t->organismE.decay = 1; t->organismE.freeRate = 1; t->organismE.density = 1;
         t->matterE.excitation = CONTINUOUS; t->entropyE.feedback = 0.8f; t->entropyE.complexity = 1; t->entropyE.fractalDepth = 1;
         render(*t, ev, 0.5); auto q = render(*t, {}, 2.0);
-        result("CPU, 96 voices, 48 kHz: interaction overhead", r.meanLoad < 0.7,
+        result("CPU, 96 voices, 48 kHz: interaction overhead", r.meanLoad < 0.7 * matter_test::cpuTolerance(),
                fmt("all routes ON %.1f %% vs all OFF %.1f %% of one core", r.meanLoad * 100, q.meanLoad * 100));
     }
 }

@@ -1,5 +1,7 @@
 # MATTER — experimental generative synthesizer
 
+[![build](https://github.com/Kowloyd/matter/actions/workflows/build.yml/badge.svg)](https://github.com/Kowloyd/matter/actions/workflows/build.yml)
+
 Three independent polyphonic engines (MATTER · ORGANISM · ENTROPY) on a
 framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Standalone).
 
@@ -123,3 +125,22 @@ MAIN (whole instrument at a glance; click a panel to open it) · ENGINES · INTE
 MATHEMATICS · BEHAVIOUR · VISUALIZER · EFFECTS · RECORDER · PRESETS. The master column (level,
 CPU gauge, CPU guard, MPE, bend range, preset strip, zoom 50–150 %) is visible on every page;
 the editor reopens on the page it was closed on and knobs show their value while dragged.
+
+## Continuous integration
+
+`.github/workflows/build.yml` builds and validates on every push:
+
+| Platform | Builds | Validation |
+| --- | --- | --- |
+| macOS 14 (universal arm64 + x86_64) | AU, VST3, Standalone | ctest, hosted VST3 test, GUI snapshot checks, `auval -strict`, pluginval (AU + VST3, strictness 5) |
+| Windows (MSVC 2022, x64) | VST3, Standalone | ctest, hosted VST3 test, GUI snapshot checks, pluginval (VST3) |
+| Linux (Ubuntu 24.04) | VST3, Standalone | ctest, spectral analysis, hosted VST3 test, GUI snapshot checks, pluginval (VST3) |
+
+Packages (zip per platform) and reports (logs, screenshots of every page, result tables) are
+attached to each run. A tag `v*` publishes the packages as a GitHub release. The plug-ins are
+ad-hoc signed on macOS; notarised distribution needs a Developer ID (not part of the CI).
+CPU-time limits in the tests are multiplied by `MATTER_CPU_TOLERANCE` (3 on CI machines).
+Logic Pro validation is manual: copy `MATTER.component` to `~/Library/Audio/Plug-Ins/Components`,
+then rescan in Logic's Plug-in Manager.
+
+With CMake the test suites also run as `ctest --test-dir build -C Release`.

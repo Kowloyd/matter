@@ -1,6 +1,7 @@
 // MATTER — visualizer data tests (Phase 7, section 10 of the specification).
 // The visualizers must show actual DSP / mathematical state. These tests drive the engines and
 // check that the published visual data follows the DSP (and that the DSP never depends on it).
+#include "TestConfig.h"
 #include "../Source/Core/MatterSynth.h"
 #include "../Source/Plugin/VisualState.h"
 #include <cstdio>
@@ -144,7 +145,7 @@ int main(int argc, char** argv) {
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < 20000; ++i) { v.cpu = (float) i; std::memcpy(&sink[(size_t) (i & 1)], &v, sizeof v); }
         const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 20000;
-        result("GUI hand-over cost", us * 60.0 < 1000.0 /* < 0.1 % of one core */, fmt("%.0f kB per snapshot, %.2f us per copy, x60/s = %.4f %% of one core", sizeof(VisualState) / 1024.0, us, us * 60 / 1e4));
+        result("GUI hand-over cost", us * 60.0 < 1000.0 * matter_test::cpuTolerance() /* < 0.1 % of one core */, fmt("%.0f kB per snapshot, %.2f us per copy, x60/s = %.4f %% of one core", sizeof(VisualState) / 1024.0, us, us * 60 / 1e4));
     }
     std::printf("\n%d passed, %d failed\n", gPass, gFail);
     if (gTsv) std::fclose(gTsv);

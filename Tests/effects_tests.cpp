@@ -1,4 +1,5 @@
 // MATTER — Phase 8 tests: global effects section.
+#include "TestConfig.h"
 #include "../Source/Recording/StateRecorder.h"
 #include <cstdio>
 #include <cstdarg>
@@ -246,7 +247,7 @@ int main(int argc, char** argv) {
         const int blocks = (int) (10 * SR / 64);
         for (int b = 0; b < blocks; ++b) { f->latch(120); for (int i = 0; i < 64; ++i) { L[i] = 0.3f * r.bi(); R[i] = 0.3f * r.bi(); } f->process(L.data(), R.data(), 64); }
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        result("CPU: all seven effects (densest granular)", sec / 10.0 < 0.15, fmt("%.1f %% of one core at 48 kHz", 100 * sec / 10.0));
+        result("CPU: all seven effects (densest granular)", sec / 10.0 < 0.15 * matter_test::cpuTolerance(), fmt("%.1f %% of one core at 48 kHz", 100 * sec / 10.0));
     }
     std::printf("\n%d passed, %d failed\n", gPass, gFail);
     if (gTsv) std::fclose(gTsv);

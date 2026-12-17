@@ -1,0 +1,209 @@
+# MATTER — continuous build and validation (phase 9)
+#   macOS   : universal (arm64 + x86_64) AU, VST3, Standalone; auval; pluginval (AU + VST3)
+#   Windows : VST3, Standalone (MSVC); pluginval (VST3)
+#   Linux   : VST3, Standalone; pluginval (VST3); spectral analysis
+# Every platform also runs the DSP / system test suites (ctest), the hosted VST3 test and the
+# GUI snapshot tool (plugin-level checks + screenshots of every page).
+# Pushing a tag "v*" publishes the three packages as a GitHub release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  JUCE_VERSION: "8.0.4"
+  MATTER_CPU_TOLERANCE: "3"      # shared CI machines: CPU-time limits x3
+  BUILD_TYPE: Release
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (universal)
+            os: macos-14
+            cmake_args: -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+            targets: MATTER_AU MATTER_VST3 MATTER_Standalone MatterHostTest MatterSnapshot
+            package: MATTER-macOS
+          - name: Windows (x64)
+            os: windows-2022
+            cmake_args: -G "Visual Studio 17 2022" -A x64
+            targets: MATTER_VST3 MATTER_Standalone MatterHostTest MatterSnapshot
+            package: MATTER-Windows
+          - name: Linux (x64)
+            os: ubuntu-24.04
+            cmake_args: -G Ninja
+            targets: MATTER_VST3 MATTER_Standalone MatterHostTest MatterSnapshot
+            package: MATTER-Linux
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
+            libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libjack-jackd2-dev libcurl4-openssl-dev xvfb \
+            python3-numpy python3-scipy python3-matplotlib
+      - name: macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: JUCE ${{ env.JUCE_VERSION }}
+        shell: bash
+        run: git clone --depth 1 --branch "$JUCE_VERSION" https://github.com/juce-framework/JUCE.git ../JUCE
+
+      - name: Configure
+        shell: bash
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DJUCE_DIR=../JUCE -DMATTER_BUILD_TESTS=ON ${{ matrix.cmake_args }}
+
+      - name: Build plug-ins and tools
+        shell: bash
+        run: cmake --build build --config $BUILD_TYPE --parallel 4 --target ${{ matrix.targets }} 2>&1 | tee build_log.txt; test ${PIPESTATUS[0]} -eq 0
+
+      - name: Build test suites
+        shell: bash
+        run: cmake --build build --config $BUILD_TYPE --parallel 4 --target matter_proofs matter_interaction_tests matter_math_behaviour_tests matter_recording_tests matter_visualizer_tests matter_preset_tests matter_effects_tests
+
+      - name: DSP and system tests (ctest)
+        shell: bash
+        run: ctest --test-dir build -C $BUILD_TYPE --output-on-failure 2>&1 | tee ctest_log.txt; test ${PIPESTATUS[0]} -eq 0
+
+      - name: Spectral analysis
+        if: runner.os == 'Linux'
+        run: python3 Tests/analysis.py Tests/out 2>&1 | tee analysis_log.txt; test ${PIPESTATUS[0]} -eq 0
+
+      - name: Locate artefacts
+        id: paths
+        shell: bash
+        run: |
+          A=build/MATTER_artefacts/$BUILD_TYPE
+          echo "vst3=$A/VST3/MATTER.vst3" >> $GITHUB_OUTPUT
+          echo "au=$A/AU/MATTER.component" >> $GITHUB_OUTPUT
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            echo "host=build/MatterHostTest_artefacts/$BUILD_TYPE/MatterHostTest" >> $GITHUB_OUTPUT
+            echo "snap=build/MatterSnapshot_artefacts/$BUILD_TYPE/MatterSnapshot.app/Contents/MacOS/MatterSnapshot" >> $GITHUB_OUTPUT
+            echo "app=$A/Standalone/MATTER.app" >> $GITHUB_OUTPUT
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            echo "host=build/MatterHostTest_artefacts/$BUILD_TYPE/MatterHostTest.exe" >> $GITHUB_OUTPUT
+            echo "snap=build/MatterSnapshot_artefacts/$BUILD_TYPE/MatterSnapshot.exe" >> $GITHUB_OUTPUT
+            echo "app=$A/Standalone/MATTER.exe" >> $GITHUB_OUTPUT
+          else
+            echo "host=build/MatterHostTest_artefacts/$BUILD_TYPE/MatterHostTest" >> $GITHUB_OUTPUT
+            echo "snap=build/MatterSnapshot_artefacts/$BUILD_TYPE/MatterSnapshot" >> $GITHUB_OUTPUT
+            echo "app=$A/Standalone/MATTER" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Code signing (ad-hoc, macOS)
+        if: runner.os == 'macOS'
+        run: |
+          for b in "${{ steps.paths.outputs.au }}" "${{ steps.paths.outputs.vst3 }}" "${{ steps.paths.outputs.app }}"; do codesign --force --deep --sign - "$b"; done
+          lipo -info "${{ steps.paths.outputs.vst3 }}/Contents/MacOS/MATTER"
+
+      - name: Hosted VST3 test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
+          $RUN "${{ steps.paths.outputs.host }}" "${{ steps.paths.outputs.vst3 }}" 2>&1 | tee hosttest_log.txt; test ${PIPESTATUS[0]} -eq 0
+
+      - name: GUI snapshots and plugin-level checks
+        shell: bash
+        run: |
+          mkdir -p screenshots
+          if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
+          export MATTER_SNAPSHOT_LOG="$PWD/snapshot_log.txt"
+          $RUN "${{ steps.paths.outputs.snap }}" "$PWD/screenshots/matter.png" || true
+          cat snapshot_log.txt
+          ! grep -q "^FAIL" snapshot_log.txt && grep -q "morph scenes" snapshot_log.txt
+
+      - name: auval (Audio Unit validation)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "${{ steps.paths.outputs.au }}" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i matter || true
+          auval -strict -v aumu Mtr1 Mttr 2>&1 | tee auval_log.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval_log.txt
+
+      - name: pluginval
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   Z=pluginval_macOS.zip;   BIN=pluginval.app/Contents/MacOS/pluginval ;;
+            Windows) Z=pluginval_Windows.zip; BIN=./pluginval.exe ;;
+            *)       Z=pluginval_Linux.zip;   BIN=./pluginval ;;
+          esac
+          curl -sSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/$Z"
+          unzip -o -q pv.zip
+          if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
+          set -o pipefail
+          $RUN $BIN --strictness-level 5 --timeout-ms 900000 --validate "${{ steps.paths.outputs.vst3 }}" 2>&1 | tee pluginval_vst3_log.txt
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            $BIN --strictness-level 5 --timeout-ms 900000 --validate ~/Library/Audio/Plug-Ins/Components/MATTER.component 2>&1 | tee pluginval_au_log.txt
+          fi
+
+      - name: Summary (annotations)
+        if: always()
+        shell: bash
+        run: |
+          for f in ctest_log.txt hosttest_log.txt snapshot_log.txt analysis_log.txt auval_log.txt pluginval_vst3_log.txt pluginval_au_log.txt; do
+            [ -f "$f" ] || continue
+            grep -hE "passed|SUCCEEDED|ALL TESTS PASSED|tests passed" "$f" | tail -3 | while read -r l; do echo "::notice title=${{ matrix.name }} $f::$l"; done
+            grep -hE "^FAIL|FAILED|\*\*\* FAILED|error:" "$f" | head -8 | while read -r l; do echo "::error title=${{ matrix.name }} $f::$l"; done
+          done
+          [ -f build_log.txt ] && grep -hE "error( C[0-9]+)?:" build_log.txt | head -8 | while read -r l; do echo "::error title=${{ matrix.name }} build::$l"; done || true
+
+      - name: Package
+        if: success()
+        shell: bash
+        run: |
+          mkdir -p dist/${{ matrix.package }}
+          cp -R "${{ steps.paths.outputs.vst3 }}" dist/${{ matrix.package }}/
+          cp -R "${{ steps.paths.outputs.app }}" dist/${{ matrix.package }}/
+          if [ "$RUNNER_OS" = "macOS" ]; then cp -R "${{ steps.paths.outputs.au }}" dist/${{ matrix.package }}/; fi
+          cp README.md dist/${{ matrix.package }}/
+          cd dist && if [ "$RUNNER_OS" = "Windows" ]; then 7z a -tzip ${{ matrix.package }}.zip ${{ matrix.package }} > /dev/null; else zip -qry ${{ matrix.package }}.zip ${{ matrix.package }}; fi
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ${{ matrix.package }}
+          path: dist/${{ matrix.package }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.package }}-reports
+          path: |
+            *_log.txt
+            screenshots/
+            Tests/out/*.tsv
+            Tests/out/*.png
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: MATTER-*
+          path: packages
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*.zip
+          generate_release_notes: true

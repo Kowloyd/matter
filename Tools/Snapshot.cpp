@@ -5,12 +5,17 @@
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PresetManager.h"
 #include <map>
+#include <cstdio>
+#include <cstdlib>
 
 class SnapshotApp : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override { return "MatterSnapshot"; }
     const juce::String getApplicationVersion() override { return "1.0"; }
     void initialise(const juce::String& cmd) override {
+        // CI: GUI-subsystem executables may have no console; MATTER_SNAPSHOT_LOG sends the report to a file
+        if (const char* logPath = std::getenv("MATTER_SNAPSHOT_LOG")) std::freopen(logPath, "w", stdout);
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
         auto args = juce::StringArray::fromTokens(cmd, true);
         const juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile(args.size() > 0 ? args[0].unquoted() : "matter_gui.png");
         const float scale = args.size() > 1 ? args[1].getFloatValue() : 1.0f;

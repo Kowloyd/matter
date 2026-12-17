@@ -3,6 +3,7 @@
 //   P2  every mathematical algorithm is real and changes the sound (no decorative controls)
 //   P3  all three engines run together: correct MIDI, no stuck notes, acceptable CPU
 // Output: RESULT lines on stdout, out/results.tsv, WAV files for spectral analysis (analysis.py).
+#include "TestConfig.h"
 #include "../Source/Core/MatterSynth.h"
 #include <cstdio>
 #include <cstdarg>
@@ -630,7 +631,7 @@ static void proof3() {
             const int v = worst(sr, 256, 32, mean, mx);
             std::fprintf(f, "worst-case\t%.0f\t256\t%d\t%.1f\t%.1f\n", sr, v, mean, mx);
             d += fmt("%.1fk:%.0f%% ", sr / 1000, mean);
-            if (sr <= 48000) ok &= mean < 70.0;
+            if (sr <= 48000) ok &= mean < 70.0 * matter_test::cpuTolerance();
         }
         result("P3", "CPU worst case (96 voices), buffer 256", ok, d + "(mean load of ONE core)");
         d.clear();
@@ -668,7 +669,7 @@ static void proof3() {
         }
         const int v = worst(48000, 256, 8, mean, mx);
         std::fprintf(f, "typical-8-notes\t48000\t256\t%d\t%.1f\t%.1f\n", v, mean, mx);
-        result("P3", "CPU typical (8 notes per engine), 48 kHz", mean < 25.0, fmt("%d voices sounding, mean %.1f%%, worst block %.1f%% of one core", v, mean, mx));
+        result("P3", "CPU typical (8 notes per engine), 48 kHz", mean < 25.0 * matter_test::cpuTolerance(), fmt("%d voices sounding, mean %.1f%%, worst block %.1f%% of one core", v, mean, mx));
         std::fclose(f);
     }
 }
