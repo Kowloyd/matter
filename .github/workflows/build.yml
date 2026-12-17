@@ -94,9 +94,10 @@ jobs:
             echo "snap=build/MatterSnapshot_artefacts/$BUILD_TYPE/MatterSnapshot.app/Contents/MacOS/MatterSnapshot" >> $GITHUB_OUTPUT
             echo "app=$A/Standalone/MATTER.app" >> $GITHUB_OUTPUT
           elif [ "$RUNNER_OS" = "Windows" ]; then
-            echo "host=build/MatterHostTest_artefacts/$BUILD_TYPE/MatterHostTest.exe" >> $GITHUB_OUTPUT
-            echo "snap=build/MatterSnapshot_artefacts/$BUILD_TYPE/MatterSnapshot.exe" >> $GITHUB_OUTPUT
-            echo "app=$A/Standalone/MATTER.exe" >> $GITHUB_OUTPUT
+            find build -iname "MatterHostTest*.exe" -o -iname "MatterSnapshot*.exe" -o -iname "MATTER.exe" | grep -v CMakeFiles
+            echo "host=$(find build -iname 'MatterHostTest.exe' | grep -v CMakeFiles | head -1)" >> $GITHUB_OUTPUT
+            echo "snap=$(find build -iname 'MatterSnapshot.exe' | grep -v CMakeFiles | head -1)" >> $GITHUB_OUTPUT
+            echo "app=$(find build -iname 'MATTER.exe' | grep -v CMakeFiles | head -1)" >> $GITHUB_OUTPUT
           else
             echo "host=build/MatterHostTest_artefacts/$BUILD_TYPE/MatterHostTest" >> $GITHUB_OUTPUT
             echo "snap=build/MatterSnapshot_artefacts/$BUILD_TYPE/MatterSnapshot" >> $GITHUB_OUTPUT
@@ -112,6 +113,7 @@ jobs:
       - name: Hosted VST3 test
         shell: bash
         run: |
+          echo "host: ${{ steps.paths.outputs.host }}"; ls -la "$(dirname "${{ steps.paths.outputs.host }}")" || true
           if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
           $RUN "${{ steps.paths.outputs.host }}" "${{ steps.paths.outputs.vst3 }}" 2>&1 | tee hosttest_log.txt; test ${PIPESTATUS[0]} -eq 0
 
