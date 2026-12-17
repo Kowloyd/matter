@@ -29,7 +29,7 @@ jobs:
       matrix:
         include:
           - name: macOS (universal)
-            os: macos-15
+            os: macos-15-intel   # arm64 macOS runners repeatedly unavailable; universal binaries build on Intel too
             cmake_args: -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
             targets: MATTER_AU MATTER_VST3 MATTER_Standalone MatterHostTest MatterSnapshot
             package: MATTER-macOS
@@ -166,7 +166,8 @@ jobs:
             *)       Z=pluginval_Linux.zip;   BIN=./pluginval ;;
           esac
           curl -sSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/$Z"
-          unzip -o -q pv.zip
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z x -y pv.zip > /dev/null; else unzip -o -q pv.zip; fi
+          ls -la
           if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
           set -o pipefail
           bash .github/scripts/run.sh pluginval_vst3_log.txt $RUN $BIN --strictness-level 5 --timeout-ms 900000 --validate "${{ steps.paths.outputs.vst3 }}"
