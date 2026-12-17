@@ -46,7 +46,7 @@ static juce::AudioProcessorParameter* findParam(juce::AudioPluginInstance& p, co
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI init;
-    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // (MSVC rejects _IOLBF with size 0 and aborts)
     if (argc < 2) { std::printf("usage: MatterHostTest <MATTER.vst3>\n"); return 2; }
     juce::VST3PluginFormat fmt;
     juce::OwnedArray<juce::PluginDescription> found;
