@@ -132,7 +132,7 @@ the editor reopens on the page it was closed on and knobs show their value while
 
 | Platform | Builds | Validation |
 | --- | --- | --- |
-| macOS 14 (universal arm64 + x86_64) | AU, VST3, Standalone | ctest, hosted VST3 test, GUI snapshot checks, `auval -strict`, pluginval (AU + VST3, strictness 5) |
+| macOS 15 (universal arm64 + x86_64) | AU, VST3, Standalone | ctest, hosted VST3 test, GUI snapshot checks, `auval -strict`, pluginval (AU + VST3, strictness 5) |
 | Windows (MSVC 2022, x64) | VST3, Standalone | ctest, hosted VST3 test, GUI snapshot checks, pluginval (VST3) |
 | Linux (Ubuntu 24.04) | VST3, Standalone | ctest, spectral analysis, hosted VST3 test, GUI snapshot checks, pluginval (VST3) |
 

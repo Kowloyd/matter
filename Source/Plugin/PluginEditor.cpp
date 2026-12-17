@@ -1467,9 +1467,10 @@ PresetsPage::PresetsPage(MatterAudioProcessor& p) : proc(p), pm(p.presetManager(
         const juce::String name = pm.all()[(size_t) i].preset.name;
         auto opts = juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::WarningIcon).withTitle("Delete preset")
                         .withMessage("Delete \"" + name + "\"? This removes the file.").withButton("Delete").withButton("Cancel").withAssociatedComponent(this);
-        juce::AlertWindow::showAsync(opts, [this, i, name, sp = juce::Component::SafePointer<PresetsPage>(this)](int result) {
-            if (!sp || result != 1) return;
-            juce::String err; status = pm.remove(i, err) ? "DELETED  " + name.toUpperCase() : err; list.selected = -1; refresh();
+        juce::Component::SafePointer<PresetsPage> sp(this);
+        juce::AlertWindow::showAsync(opts, [sp, i, name](int result) {
+            if (sp == nullptr || result != 1) return;
+            juce::String err; sp->status = sp->pm.remove(i, err) ? "DELETED  " + name.toUpperCase() : err; sp->list.selected = -1; sp->refresh();
         });
     };
     randomKey.onClick = [this] { pm.randomState(); };

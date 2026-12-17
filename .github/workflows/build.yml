@@ -29,7 +29,7 @@ jobs:
       matrix:
         include:
           - name: macOS (universal)
-            os: macos-14
+            os: macos-15
             cmake_args: -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
             targets: MATTER_AU MATTER_VST3 MATTER_Standalone MatterHostTest MatterSnapshot
             package: MATTER-macOS
