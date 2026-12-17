@@ -25,7 +25,7 @@ struct VisualState {
     // ENTROPY
     float lorenz[3] {};
     float logistic = 0, julia = 0;
-    float scopeX[128] {}, scopeZ[128] {};   // oldest -> newest
+    float scopeX[512] {}, scopeY[512] {}, scopeZ[512] {};   // oldest -> newest (one point / 8 samples)
     // INTERACTION
     float modOut[3] {};
     float routeMod[6] {};
@@ -45,6 +45,20 @@ struct VisualState {
     int bhType = 0; bool bhOn = false; float bhPhase = 0; bool bhTarget[3] {};
     float bhHist[3][128] {};
     uint64_t bhTriggers = 0, bhPeriods = 0;
+    // ---- VISUALIZER page -------------------------------------------------------------------
+    // MATTER: per-mode energy (all voices), signed energy flow k -> k+1 (coupling), nominal and
+    // actual frequency of the loudest voice (tension deformation), exciter peak since last frame
+    float mFlow[24] {}, mNominal[24] {}, mFreq[24] {};
+    float mTension = 1, mTheta = 0, mExcite = 0, mMorph = 0, mDeform = 0; int mExType = 0, mMatA = 0, mMatB = 0, mVoices = 0;
+    // ORGANISM: last 64 events (cell, category, source), monotonic event index, row shift
+    uint8_t oEvX[64] {}, oEvY[64] {}, oEvCat[64] {}, oEvSrc[64] {}; uint64_t oEvWrite = 0; int oShift = 0;
+    uint64_t oCat[4] {};
+    // ENTROPY: oscillator network and feedback network of the newest voice
+    float ePhase[3] {}, eOut[3] {}, eRatio[3] {}, ePm = 0, eFbAmt = 0, eFbPeak = 0, eRho = 28, eR = 3.5f, eW[2] {}; int eNOsc = 1;
+    // combined: monotonic event counters per engine (events each engine emitted)
+    uint64_t engineEvents[3] {};
+    double audioTime = 0;          // seconds of audio processed (rates are measured in audio time)
+    int gmAlgoName = 0; float gmDepth = 0, bhDepth = 0;
     // STATE RECORDING
     int recState = 0, recMode = 0, recScope = 15; bool recLoop = false, recFreeze = false;
     float recSeconds = 0, playSeconds = 0; bool recCaptured[4] {};

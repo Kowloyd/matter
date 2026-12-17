@@ -106,8 +106,8 @@ public:
     void update(const VisualState& s, bool on) {
         live = on && s.voices[2] > 0;
         fade = live ? 1.0f : fade * 0.9f;
-        for (int i = 0; i < 128; ++i) pts[i] = {s.scopeX[i], s.scopeZ[i]};
-        lx = s.scopeX[127]; logi = s.logistic; julia = s.julia; repaint();
+        for (int i = 0; i < 128; ++i) pts[i] = {s.scopeX[384 + i], s.scopeZ[384 + i]};
+        lx = s.scopeX[511]; logi = s.logistic; julia = s.julia; repaint();
     }
     void paint(juce::Graphics& g) override {
         auto r = getLocalBounds().toFloat();
@@ -118,6 +118,8 @@ public:
         const auto c = scope.getCentre(); const float rad = scope.getWidth() * 0.5f;
         for (int i = 1; i < 4; ++i) g.drawEllipse(c.x - rad * i / 4, c.y - rad * i / 4, rad * i / 2, rad * i / 2, 0.6f);
         g.drawHorizontalLine((int) c.y, scope.getX(), scope.getRight()); g.drawVerticalLine((int) c.x, scope.getY(), scope.getBottom());
+        juce::Path lens; lens.addEllipse(scope.reduced(2.0f));
+        juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(lens);   // the trace stays on the tube face
         if (fade > 0.02f)
             for (int i = 1; i < 128; ++i) {
                 const float a = (float) i / 128.0f;

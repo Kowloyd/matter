@@ -12,7 +12,7 @@ P6	FRACTAL SEQUENCE: ruler, Thue–Morse, Fibonacci word exact	PASS	4096 terms e
 P6	RANDOM WALK: COMPLEXITY = coupling between walkers	PASS	step correlation MATTER/ORGANISM walker: -0.02 / 0.33 / 0.55 at COMPLEXITY 0 / 0.5 / 0.9
 P6	REACTION-DIFFUSION / CELLULAR AUTOMATA: COMPLEXITY selects regime	PASS	RD c=0.0 mean 0.921; RD c=0.4 mean 0.993; RD c=0.7 mean -0.280; RD c=1.0 mean -0.161; CA c=0.0 mean -0.578; CA c=0.4 mean -0.820; CA c=0.7 mean -0.759; CA c=1.0 mean 0.931; 
 P6	ITERATION raises the event rate (30 s, 0.2/0.5/0.8)	PASS	LORENZ [6 129 1000 ] LOGISTIC MAP [18 162 1299 ] FRACTAL SEQUENCE [33 262 2081 ] RANDOM WALK [3 41 256 ] REACTION-DIFFUSION [3 9 63 ] CELLULAR AUTOMATA [70 425 3187 ] 
-P6	DEPTH (modulation) and INFLUENCE (events) reach all engines	PASS	LORENZ: DEPTH 65%, INFLUENCE 92% (29 trig); LOGISTIC MAP: DEPTH 67%, INFLUENCE 93% (74 trig); FRACTAL SEQUENCE: DEPTH 58%, INFLUENCE 95% (69 trig); RANDOM WALK: DEPTH 34%, INFLUENCE 23% (4 trig); REACTION-DIFFUSION: DEPTH 69%, INFLUENCE 83% (3 trig); CELLULAR AUTOMATA: DEPTH 38%, INFLUENCE 97% (158 trig); DEPTH/INFLUENCE 0 -> nothing reaches the engines
+P6	DEPTH (modulation) and INFLUENCE (events) reach all engines	PASS	LORENZ: DEPTH 65%, INFLUENCE 92% (29 trig); LOGISTIC MAP: DEPTH 67%, INFLUENCE 93% (74 trig); FRACTAL SEQUENCE: DEPTH 58%, INFLUENCE 95% (69 trig); RANDOM WALK: DEPTH 34%, INFLUENCE 23% (4 trig); REACTION-DIFFUSION: DEPTH 69%, INFLUENCE 83% (3 trig); CELLULAR AUTOMATA: DEPTH 37%, INFLUENCE 97% (157 trig); DEPTH/INFLUENCE 0 -> nothing reaches the engines
 P6	REPEAT: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 81% ORGANISM 89% ENTROPY 99% / untargeted engines bit-identical in every combination
 P6	DRIFT: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 39% ORGANISM 69% ENTROPY 98% / untargeted engines bit-identical in every combination
 P6	MUTATE: acts on targets only (7 combinations)	PASS	change with all three targeted: MATTER 67% ORGANISM 70% ENTROPY 84% / untargeted engines bit-identical in every combination
@@ -29,4 +29,4 @@ P6	DAW SYNC: periods start on bar lines (120 BPM, 1 bar)	PASS	5 bar starts in 9 
 P6	DAW SYNC follows tempo (1/4 notes, 4 s)	PASS	90 BPM: 6 periods (expect 6), 180 BPM: 12 (expect 12)
 P6	GM + BEHAVIOUR + all 18 routes at maximum: stable	PASS	output peak 0.891, NaN 0; RMS 6 s after release 4.70e-01 (behaviour keeps striking by design)
 P6	deterministic with GM, behaviour and routing	PASS	3 s, sample by sample
-P6	CPU, 96 voices, 48 kHz	PASS	engines only 37.7 %; + GM (reaction-diffusion, max speed) + behaviour + all routes 44.5 % of one core
+P6	CPU, 96 voices, 48 kHz	PASS	engines only 48.6 %; + GM (reaction-diffusion, max speed) + behaviour + all routes 41.5 % of one core

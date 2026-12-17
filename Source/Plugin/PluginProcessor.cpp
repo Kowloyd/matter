@@ -240,17 +240,20 @@ void MatterAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             for (int i = 0; i < len; ++i) L[start + i] = 0.5f * (L[start + i] + tmp[i]);
         }
         cpuSmoothed = 0.95f * cpuSmoothed + 0.05f * (float) core.lastLoad;
+        for (int e = 0; e < 3; ++e) levelHold[e] = std::max(levelHold[e], core.slots[e].peak);
     }
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear(ch, 0, n);
     midi.clear();
-    outPeak = buffer.getMagnitude(0, n);
-    publishVisualState();
+    outPeak = std::max(outPeak * 0.5f, buffer.getMagnitude(0, n));
+    // the GUI reads at 30 Hz: publish at most ~60 times per second whatever the host block size
+    samplesSincePublish += n;
+    if (samplesSincePublish >= (int) (sr / 60.0)) { samplesSincePublish = 0; publishVisualState(); outPeak = 0; }
 }
 
 void MatterAudioProcessor::publishVisualState() {
     VisualState s;
     for (int e = 0; e < 3; ++e) {
-        s.level[e] = core.slots[e].peak;
+        s.level[e] = levelHold[e]; levelHold[e] = 0;
         s.voices[e] = core.slots[e].engine->activeVoices();
         s.engineOn[e] = core.slots[e].enabled;
     }
@@ -265,7 +268,23 @@ void MatterAudioProcessor::publishVisualState() {
     s.julia = core.entropyE.lastJulia;
     for (int i = 0; i < EntropyEngine::kScope; ++i) {
         const int k = (core.entropyE.scopeWrite + i) % EntropyEngine::kScope;
-        s.scopeX[i] = core.entropyE.scopeX[k]; s.scopeZ[i] = core.entropyE.scopeZ[k];
+        s.scopeX[i] = core.entropyE.scopeX[k]; s.scopeY[i] = core.entropyE.scopeY[k]; s.scopeZ[i] = core.entropyE.scopeZ[k];
+    }
+    {   // VISUALIZER page
+        auto& mv = core.matterE.viz;
+        for (int k = 0; k < kModes; ++k) { s.modeEnergy[k] = mv.energy[k]; s.mFlow[k] = mv.flow[k]; s.mNominal[k] = mv.nominal[k]; s.mFreq[k] = mv.freq[k]; }
+        s.mTension = mv.tension; s.mTheta = mv.theta; s.mExcite = mv.excitePeak; mv.excitePeak = 0; s.mExType = mv.exType; s.mVoices = mv.voices;
+        s.mMorph = core.matterE.morph; s.mDeform = core.matterE.deform; s.mMatA = (int) core.matterE.materialA; s.mMatB = (int) core.matterE.materialB;
+        auto& ov = core.organismE.viz;
+        for (int i = 0; i < 64; ++i) { s.oEvX[i] = ov.ev[i].x; s.oEvY[i] = ov.ev[i].y; s.oEvCat[i] = ov.ev[i].cat; s.oEvSrc[i] = ov.ev[i].source; }
+        s.oEvWrite = ov.write; s.oShift = ov.shift;
+        for (int c = 0; c < 4; ++c) s.oCat[c] = core.organismE.categoryCount[c];
+        auto& ev = core.entropyE.viz;
+        for (int k = 0; k < 3; ++k) { s.ePhase[k] = ev.phase[k]; s.eOut[k] = ev.out[k]; s.eRatio[k] = ev.ratio[k]; }
+        s.ePm = ev.pm; s.eFbAmt = ev.fbAmt; s.eFbPeak = ev.fbPeak; ev.fbPeak = 0; s.eRho = ev.rho; s.eR = ev.r; s.eW[0] = ev.w1; s.eW[1] = ev.w2; s.eNOsc = ev.nOsc;
+        for (int e = 0; e < 3; ++e) s.engineEvents[e] = core.engineEvents[e];
+        s.audioTime = (double) core.sampleClock() / sr;
+        s.gmDepth = core.globalMath.depth; s.bhDepth = core.behaviour.on >= 0.5f ? core.behaviour.depth : 0.0f;
     }
     s.masterPeak[0] = s.masterPeak[1] = outPeak;
     for (int e = 0; e < 3; ++e) s.modOut[e] = core.slots[e].engine->io.modOut;

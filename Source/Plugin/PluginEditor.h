@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "MatterLookAndFeel.h"
 #include "Visualizers.h"
+#include "VisualizerPage.h"
 
 namespace matter {
 
@@ -212,7 +213,7 @@ public:
     int current = 0;
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
-    static constexpr int kTabs = 5;
+    static constexpr int kTabs = 6;
 };
 
 class MatterAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer {
@@ -237,6 +238,7 @@ private:
     std::unique_ptr<InteractionPage> interactionPage;
     std::unique_ptr<MathPage> mathPage;
     std::unique_ptr<BehaviourPage> behaviourPage;
+    std::unique_ptr<ui::VisualizerPage> visualizerPage;
     std::unique_ptr<RecorderPage> recorderPage;
     PageTabs tabs;
     VisualState state;

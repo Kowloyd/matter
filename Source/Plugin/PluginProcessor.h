@@ -80,6 +80,8 @@ private:
     double sr = 48000;
     uint64_t dropped = 0;
     float cpuSmoothed = 0, outPeak = 0;
+    int samplesSincePublish = 1 << 20;
+    float levelHold[3] {};
     bool lastEnabled[3] {true, true, true};
 
     // global parameters

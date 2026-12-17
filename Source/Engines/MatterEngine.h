@@ -121,6 +121,16 @@ public:
     // Diagnostics for tests / visualizer (written on audio thread, read after)
     float lastModeFreq[kModes] {};
     float lastModeEnergy[kModes] {};
+    // Visualizer state (written on the audio thread, never read by the DSP). Per 16-sample
+    // control block: modal energy summed over all voices, signed energy flow between
+    // neighbouring modes (coupling), and for the loudest voice the nominal and actual mode
+    // frequencies (tension-modulation deformation), the coupling angle and the excitation type.
+    struct Viz {
+        float energy[kModes] {}, flow[kModes] {}, nominal[kModes] {}, freq[kModes] {};
+        float tension = 1, theta = 0, loudEnergy = 0, excitePeak = 0;   // excitePeak: max |exciter| (reset by the reader)
+        int exType = 0, voices = 0;
+        float acc[kModes] {}, flowAcc[kModes] {}, accLoud = 0; int accVoices = 0;
+    } viz;
 
     MatterEngine() {
         params.add("material.A", &materialA, 0, 7, METAL, true);
@@ -207,6 +217,9 @@ public:
         int done = 0;
         while (done < n) {
             if (subPos == 0) {
+                std::copy_n(viz.acc, kModes, viz.energy); std::copy_n(viz.flowAcc, kModes, viz.flow);
+                std::fill_n(viz.acc, kModes, 0.0f); std::fill_n(viz.flowAcc, kModes, 0.0f);
+                viz.loudEnergy = viz.accLoud; viz.voices = viz.accVoices; viz.accLoud = 0; viz.accVoices = 0;
                 updateModeTables();
                 for (int i = 0; i < kMaxVoices; ++i) if (alloc.slots[i].active) prepareVoice(i);
             }
@@ -268,6 +281,7 @@ private:
         // excitation state
         int exType = 0; float exT = 0, exDur = 0, exAmp = 0, nextImpulse = 0, noiseLp = 0, bowEnv = 0;
         float strikeT = 1e9f, strikeAmp = 0;   // externally triggered strike (event routing)
+        float tension = 1;                     // (visualizer) tension-modulation factor of this block
         bool prepared = false;
         float theta = 0, cth = 1, sth = 0, pl = 0.7f, pr = 0.7f;
         Rng rng {1};                           // per-voice noise: independent of render order
@@ -384,6 +398,7 @@ private:
         // tension modulation: up to +25 % x nl at full energy in PHYSICAL mode (a hard drum hit
         // glides ~3-4 semitones on a membrane), x6 in EXPERIMENTAL mode
         const float tension = 1.0f + deformGain * dDeform * curNl * 0.25f * std::min(v.energy * 20.0f, 1.0f);
+        v.tension = tension;
         const float nyq = 0.45f * sr;
         for (int k = 0; k < kModes; ++k) {
             float f = v.f0 * bend * curRatio[k] * glide * tension;
@@ -412,13 +427,17 @@ private:
         v.pl = std::sqrt(1.0f - v.pan); v.pr = std::sqrt(v.pan);
     }
 
+    // actual frequency of mode k of a voice, recovered from its resonator coefficients
+    float lastModeFreqOf(const Voice& v, int k) const { return std::atan2(v.s[k], v.c[k]) * sr / kTwoPi; }
+
     void renderSamples(int vi, float* L, float* R, int len, const float* ain) {
         Voice& v = voices[vi];
         const float* gain = (v.exType == FRICTION || v.exType == CONTINUOUS) ? v.gc : v.g;
         const float theta = v.theta, cth = v.cth, sth = v.sth, pl = v.pl, pr = v.pr;
-        float y = v.lastY;
+        float y = v.lastY, exPeak = 0;
         for (int n = 0; n < len; ++n) {
             const float ex = excitationSample(v, y);
+            exPeak = std::max(exPeak, std::fabs(ex));
             const float ext = ain ? ain[n] : 0.0f;     // audio routing: another engine drives the modes
             float acc = 0;
             for (int k = 0; k < kModes; ++k) {
@@ -440,14 +459,22 @@ private:
             L[n] += out * pl; R[n] += out * pr;
         }
         v.lastY = y; v.t += (float) len;
+        viz.excitePeak = std::max(viz.excitePeak, exPeak);
     }
 
     // end of a 16-sample block: energy bookkeeping and voice end
     void finishVoice(int vi) {
         Voice& v = voices[vi];
         float E = 0;
-        for (int k = 0; k < kModes; ++k) { const float e2 = v.zr[k] * v.zr[k] + v.zi[k] * v.zi[k]; E += e2; lastModeEnergy[k] = e2; }
+        for (int k = 0; k < kModes; ++k) { const float e2 = v.zr[k] * v.zr[k] + v.zi[k] * v.zi[k]; E += e2; lastModeEnergy[k] = e2; viz.acc[k] += e2; }
         v.energy = E;
+        // energy moved from mode k to k+1 by one coupling rotation: 2 sin(theta) Re(z_k conj z_k+1)
+        if (v.theta > 0) for (int k = 0; k + 1 < kModes; ++k) viz.flowAcc[k] += 2.0f * v.sth * (v.zr[k] * v.zr[k + 1] + v.zi[k] * v.zi[k + 1]);
+        ++viz.accVoices;
+        if (E > viz.accLoud) {
+            viz.accLoud = E; viz.tension = v.tension; viz.theta = v.theta; viz.exType = v.exType;
+            for (int k = 0; k < kModes; ++k) { viz.nominal[k] = v.f0 * curRatio[k]; viz.freq[k] = lastModeFreqOf(v, k); }
+        }
         alloc.slots[vi].level = std::sqrt(E);
         // voice end: released (or one-shot excitation finished) and energy gone
         const bool excitationDone = v.released || (v.exType == IMPACT && v.exT > v.exDur * 4);

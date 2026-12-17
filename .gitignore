@@ -3,6 +3,8 @@ build_proofs
 build_itests
 build_mbtests
 build_rtests
+build_vtests
+Tests/out/visualizer_results.tsv
 Tests/out/recording_results.tsv
 Tests/out/*.wav
 .DS_Store

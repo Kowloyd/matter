@@ -38,8 +38,12 @@ public:
     double lastLorenz[3] {};
     double icPerturb = 0.0;
     // visualizer: Lorenz (x, z) of the most recently started voice, one point every 8 samples
-    static constexpr int kScope = 128;
-    float scopeX[kScope] {}, scopeZ[kScope] {};
+    static constexpr int kScope = 512;
+    float scopeX[kScope] {}, scopeY[kScope] {}, scopeZ[kScope] {};
+    // Visualizer state of the newest voice (audio thread writes, DSP never reads): oscillator
+    // network phases / outputs / ratios / cross-PM index, feedback-network activity (peak of the
+    // delay-network output, reset by the reader), Lorenz and logistic parameters.
+    struct Viz { float phase[3] {}, out[3] {}, ratio[3] {1, 1.5f, 2}, pm = 0, fbAmt = 0, fbPeak = 0, rho = 28, r = 3.5f, w1 = 0.5f, w2 = 0.5f; int nOsc = 1; } viz;
     int scopeWrite = 0, scopeVoice = -1;   // test hook: offset added to the initial Lorenz x (sensitivity test)
 
     EntropyEngine() {
@@ -300,6 +304,13 @@ private:
                 net *= 0.25f;
             }
             v.writePos = (v.writePos + 1) & mask;
+            if (vi == scopeVoice) {
+                viz.fbPeak = std::max(viz.fbPeak, std::fabs(net));
+                if (n == len - 1) {
+                    for (int k = 0; k < 3; ++k) { viz.phase[k] = k < nOsc ? v.ph[k] + pmIndex * v.prev[(k + nOsc - 1) % nOsc] : 0.0f; viz.out[k] = k < nOsc ? out[k] : 0.0f; viz.ratio[k] = ratios[k]; }
+                    viz.pm = pmIndex; viz.nOsc = nOsc; viz.fbAmt = fbAmt; viz.rho = (float) v.lor.rho; viz.r = (float) v.logi.r; viz.w1 = v.w1s; viz.w2 = v.w2s;
+                }
+            }
             float y = m * (1.0f - 0.5f * fbAmt) + net * fbAmt * 1.2f;
 
             // output shaper: sine wave-folder driven by the fractal modulator
@@ -325,7 +336,7 @@ private:
                 ++kickAge;
             }
             if (vi == scopeVoice && ((++scopeTick & 7) == 0)) {
-                scopeX[scopeWrite] = (float) v.lor.x; scopeZ[scopeWrite] = (float) v.lor.z;
+                scopeX[scopeWrite] = (float) v.lor.x; scopeY[scopeWrite] = (float) v.lor.y; scopeZ[scopeWrite] = (float) v.lor.z;
                 scopeWrite = (scopeWrite + 1) % kScope;
             }
         }

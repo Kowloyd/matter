@@ -353,6 +353,7 @@ private:
             io.eventsOut = 0; io.eventStrength = 0;
             io.freeze = freezeAll;
         }
+        for (int k = 0; k < 3; ++k) engineEvents[k] += (uint64_t) evIn[k];
         interaction.modulate(srcOut, modIn);
         interaction.routeEvents(evIn, strIn, trig, strOut);
         // Global Mathematics: channel e -> engine e (input 0), channel e+1 -> engine e (input 1, half depth)
@@ -398,6 +399,7 @@ private:
     Rng gmRng {0x6A7Bull};
 public:
     uint64_t gmTriggers = 0;
+    uint64_t engineEvents[3] {};   // events emitted per engine (visualizer)
 private:
     void governCpu(int n) {
         loadEma = 0.9 * loadEma + 0.1 * lastLoad;

@@ -73,6 +73,13 @@ public:
     // Interaction-matrix destinations: DENSITY, ENERGY, MUTATION
     const char* modDestName(int k) const override { static const char* d[] = {"DENSITY", "ENERGY", "MUTATION"}; return d[k % 3]; }
     ExpressionState expr;
+    // Visualizer state (audio thread writes, DSP never reads): the last 64 events with their
+    // matrix cell and category, the current row shift (movement) and per-category counts.
+    struct VizEvent { uint8_t x = 0, y = 0, cat = 0, source = 0; };   // source: 0 birth, 1 stochastic, 2 play, 3 routed, 4 frozen
+    struct Viz { VizEvent ev[64]; uint64_t write = 0; int shift = 0; } viz;
+    int frozenCountPublic() const { return frozenCount; }
+    const auto& frozenCell(int i) const { return frozen[i]; }
+    void vizEvent(int x, int y, int cat, int source) { auto& e = viz.ev[viz.write & 63]; e.x = (uint8_t) x; e.y = (uint8_t) y; e.cat = (uint8_t) cat; e.source = (uint8_t) source; ++viz.write; }
     VoiceAllocator notes; // held MIDI notes in PLAY mode
 
     void setSeed(uint64_t s) override { seed = s; }
@@ -140,6 +147,7 @@ public:
             const float f = (40.0f * std::pow(25.0f, baseFreq)) * std::exp2((float) y * 3.0f / edo);
             const int cat = categoryForce < 3.5f ? (int) categoryForce : rdCategory(x, y);
             trigger(cat, f, effEnergy() * clampf(io.triggerStrength, 0, 1), (float) x / (W - 1), -1, -1);
+            vizEvent(x, y, cat, 3);
         }
         eventOrigin = 1.0f;
         for (int i = 0; i < n; ++i) {
@@ -284,6 +292,7 @@ private:
         walk.step = 0.002f + 0.12f * movement; walk.pull = 0.0f;
         const float focus = walk.update(rng);
         const int shift = (int) (focus * H * movement * 2.0f);
+        viz.shift = shift;
         const float step = currentStepSamples();
 
         if (playMode >= 0.5f) { // PLAY: held notes retrigger when their CA row has births
@@ -293,7 +302,7 @@ private:
                 const int row = s.note % H; int births = 0, col = 0;
                 for (int x = 0; x < W; ++x) if (ca.cells[row * W + x] == EXCITED) { ++births; col = x; }
                 if (births > 0 || (frozenNow && rng.uni() < 0.5f)) {
-                    ++playEvents;
+                    ++playEvents; vizEvent(col, row, playCategory(s.note), 2);
                     const int c = expr.chan(s.channel);
                     const float press = expr.pressure[c];
                     schedule(playCategory(s.note), midiToHz((float) s.note),
@@ -310,6 +319,7 @@ private:
         auto emitCell = [&](int x, int y, uint64_t& counter) {
             if (emitted >= maxEvents) return;
             ++counter;
+            vizEvent(x, y, categoryForce < 3.5f ? (int) categoryForce : rdCategory(x, y), &counter == &stochasticEvents ? 1 : &counter == &frozenEvents ? 4 : 0);
             const int row = (y + shift) % H;
             const float f = (40.0f * std::pow(25.0f, baseFreq)) * std::exp2((float) row * 3.0f / edo);
             const int cat = categoryForce < 3.5f ? (int) categoryForce : rdCategory(x, y);

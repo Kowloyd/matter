@@ -371,7 +371,7 @@ void InteractionPage::update(const VisualState& s) {
 }
 
 void PageTabs::paint(juce::Graphics& g) {
-    static const char* names[kTabs] = {"ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "RECORDER"};
+    static const char* names[kTabs] = {"ENGINES", "INTERACTION", "MATHEMATICS", "BEHAVIOUR", "VISUALIZER", "RECORDER"};
     const float w = (float) getWidth() / kTabs;
     for (int i = 0; i < kTabs; ++i) {
         auto r = juce::Rectangle<float>(i * w, 0, w, (float) getHeight()).reduced(3, 2);
@@ -382,8 +382,8 @@ void PageTabs::paint(juce::Graphics& g) {
         const juce::Point<float> lc {r.getX() + 12, r.getCentreY()};
         if (on) { g.setColour(col::amber.withAlpha(0.3f)); g.fillEllipse(lc.x - 7, lc.y - 7, 14, 14); }
         g.setColour(on ? col::amber : col::amberDim); g.fillEllipse(lc.x - 3.5f, lc.y - 3.5f, 7, 7);
-        g.setColour(on ? juce::Colour(0xff1c1e1f) : juce::Colour(0xff34383a)); g.setFont(font(10.5f));
-        g.drawText(names[i], r.withTrimmedLeft(22), juce::Justification::centredLeft);
+        g.setColour(on ? juce::Colour(0xff1c1e1f) : juce::Colour(0xff34383a)); g.setFont(font(9.5f));
+        g.drawText(names[i], r.withTrimmedLeft(20), juce::Justification::centredLeft);
     }
 }
 void PageTabs::mouseDown(const juce::MouseEvent& e) {
@@ -1070,9 +1070,10 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     content.addChildComponent(*interactionPage);
     mathPage = std::make_unique<MathPage>(p); content.addChildComponent(*mathPage);
     behaviourPage = std::make_unique<BehaviourPage>(p); content.addChildComponent(*behaviourPage);
+    visualizerPage = std::make_unique<ui::VisualizerPage>(); content.addChildComponent(*visualizerPage);
     recorderPage = std::make_unique<RecorderPage>(p); content.addChildComponent(*recorderPage);
     content.addAndMakeVisible(tabs);
-    tabs.setBounds(436, 14, 566, 30);
+    tabs.setBounds(424, 14, 578, 30);
     tabs.onSelect = [this](int i) { showPage(i); };
     content.setBounds(0, 0, kW, kH);
     const int colW = 340, gap = 8, top = 68, h = kH - top - 10;
@@ -1081,6 +1082,7 @@ MatterAudioProcessorEditor::MatterAudioProcessorEditor(MatterAudioProcessor& p) 
     interactionPage->setBounds(14, top, 3 * colW + 2 * gap - 8, h);
     mathPage->setBounds(interactionPage->getBounds());
     behaviourPage->setBounds(interactionPage->getBounds());
+    visualizerPage->setBounds(interactionPage->getBounds());
     recorderPage->setBounds(interactionPage->getBounds());
     setResizable(true, true);
     setResizeLimits(kW / 2, kH / 2, kW * 3 / 2, kH * 3 / 2);
@@ -1100,7 +1102,8 @@ void MatterAudioProcessorEditor::showPage(int page) {
     interactionPage->setVisible(page == 1);
     mathPage->setVisible(page == 2);
     behaviourPage->setVisible(page == 3);
-    recorderPage->setVisible(page == 4);
+    visualizerPage->setVisible(page == 4);
+    recorderPage->setVisible(page == 5);
 }
 void MatterAudioProcessorEditor::timerCallback() {
     if (!proc.visual.read(state)) return;
@@ -1109,6 +1112,7 @@ void MatterAudioProcessorEditor::timerCallback() {
         case 1: interactionPage->update(state); break;
         case 2: mathPage->update(state); break;
         case 3: behaviourPage->update(state); break;
+        case 4: visualizerPage->update(state); break;
         default: recorderPage->update(state);
     }
     master->update(state);

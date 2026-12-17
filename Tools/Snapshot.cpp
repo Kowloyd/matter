@@ -78,11 +78,29 @@ public:
         for (int b = 0; b < 260; ++b) { juce::MidiBuffer m; proc.processBlock(buf, m); editor->refreshNow(); }
         save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_behaviour.png"));
 
+        // VISUALIZER page: all three engines sounding with routes, mathematics and behaviour active
+        {
+            set("matter_excitation", 1); set("matter_coupling", 0.75f); set("matter_deform", 0.8f); set("matter_material_a", 4); set("matter_material_b", 0);
+            set("entropy_chaos", 0.8f); set("entropy_feedback", 0.5f); set("entropy_complexity", 1.0f);
+            set("organism_mode_0_gen_1_play", 0);
+            set("interaction_m_o_event_on", 1); set("interaction_o_e_event_on", 1); set("interaction_e_m_audio_on", 1);
+            set("math_algorithm", 0); set("math_depth", 0.5f);
+            editor->showPage(4);
+            for (int b = 0; b < 260; ++b) {
+                juce::MidiBuffer midi;
+                if (b % 60 == 0) for (int n : {36 + (b / 60) * 2, 48, 55}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 110), 0);
+                if (b % 60 == 50) midi.addEvent(juce::MidiMessage::allNotesOff(1), 0);
+                if (b == 255) for (int n : {40, 52, 59, 64}) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 120), 0);
+                proc.processBlock(buf, midi); editor->refreshNow();
+            }
+            save(out.getSiblingFile(out.getFileNameWithoutExtension() + "_visualizer.png"));
+        }
+
         // RECORDER page: record ~3 s of the whole system through the plugin wrapper, then play it back.
         // Also checks, at plugin level, that EXACT playback reproduces the recorded output bit for bit.
         {
             auto& R = proc.stateRecorder();
-            editor->showPage(4);
+            editor->showPage(5);
             std::map<uint64_t, float> live, played;
             auto block = [&](juce::MidiBuffer& m, std::map<uint64_t, float>* store) {
                 const uint64_t c0 = proc.synth().sampleClock();

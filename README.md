@@ -15,7 +15,7 @@ framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Stand
 | `Source/Behaviour` | Behaviour module (REPEAT, DRIFT, MUTATE, COLLISION, BURST, DISSOLVE; DAW sync / free) |
 | `Source/Recording` | State Recorder: initial full-state snapshot + sample-stamped inputs, EXACT / REGENERATE playback, loop, pause, capture / recall, freeze, JSON export |
 | `Source/Plugin` | JUCE processor, editor, look-and-feel, visualizers, lock-free GUI state |
-| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests) |
+| `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests), `visualizer_tests.cpp` (15 visualizer-data tests) |
 | `Tools` | `HostTest` (loads the built VST3 like a DAW, 28 tests), `Snapshot` (renders the GUI to PNG) |
 
 ## Build
@@ -40,6 +40,7 @@ g++ -std=c++17 -O3 -march=native -o build_proofs Tests/proofs.cpp && ./build_pro
 g++ -std=c++17 -O3 -march=native -o build_itests Tests/interaction_tests.cpp && ./build_itests Tests/out
 g++ -std=c++17 -O3 -march=native -o build_mbtests Tests/math_behaviour_tests.cpp && ./build_mbtests Tests/out
 g++ -std=c++17 -O3 -march=native -o build_rtests Tests/recording_tests.cpp && ./build_rtests Tests/out/recording_results.tsv
+g++ -std=c++17 -O3 -march=native -o build_vtests Tests/visualizer_tests.cpp && ./build_vtests Tests/out/visualizer_results.tsv
 python3 Tests/analysis.py Tests/out
 build/MatterHostTest_artefacts/Release/MatterHostTest build/MATTER_artefacts/Release/VST3/MATTER.vst3
 ```
@@ -61,3 +62,20 @@ are logged at ~94 Hz for export and display.
 * One engine can be recorded and played back while the other two keep playing live.
 * The audio thread never allocates or blocks: snapshot memory is reserved in `prepareToPlay`,
   records go through lock-free rings and are collected by a message-thread timer.
+
+## Visualizers
+
+The VISUALIZER page shows three independent engine views and a combined overview, all drawn
+from state the audio thread publishes (lock-free, at most ~60 times per second, 14 kB):
+
+* **MATTER** — modes at their actual frequencies with the undeformed position (tension
+  deformation), resonance waterfall, energy flow between coupled modes, excitation and energy.
+* **ORGANISM** — CA matrix over the reaction–diffusion field with each event at its cell
+  (category colour), population per state, pulse density and row shift (movement).
+* **ENTROPY** — Lorenz attractor (x–z, depth = y), cross-PM oscillator ring, feedback-network
+  activity, logistic orbit and Julia escape.
+* **COMBINED** — engines, routes (width = modulation, particles = routed events, dashed = audio),
+  Global Mathematics and Behaviour, plus a synchronised timeline of all three engines.
+
+The visual fields are written by the DSP but never read by it (tested: scrambling them leaves
+the audio bit-identical).
