@@ -2,11 +2,11 @@ P1	MATTER: spectral peaks = predicted modal ratios	PASS	METAL 100%; GLASS 100%; 
 P2	MATTER damping law alpha=a+b f^2 (WOOD)	PASS	110 Hz: measured 5.4/s vs model 5.4/s; 303 Hz: measured 8.2/s vs model 8.2/s; 594 Hz: measured 17.4/s vs model 17.4/s; 983 Hz: measured 38.8/s vs model 38.8/s
 P2	MATTER nonlinear deformation (pitch glide)	PASS	MEMBRANE fundamental early/late: deform 0 -> 110.2/109.9 Hz (+0.23%), deform 1 -> 135.0/116.4 Hz (+15.94%) — energy-dependent tension raises pitch at the strike
 P2	MATTER 4 excitation methods are distinct	PASS	IMPACT: centroid 406 Hz, attack 0 ms, sustain 0.34; FRICTION: centroid 2968 Hz, attack 50 ms, sustain 0.88; IMPULSE: centroid 697 Hz, attack 0 ms, sustain 0.71; CONTINUOUS: centroid 835 Hz, attack 450 ms, sustain 0.50
-P2	ENTROPY CHAOS: line spectrum -> continuous	PASS	energy in 40 strongest lines at CHAOS 0/.25/.5/.75/1: 109% / 101% / 56% / 50% / 54% (stable Lorenz = discrete lines; chaotic Lorenz = broadband)
+P2	ENTROPY CHAOS: line spectrum -> continuous	PASS	energy in 40 strongest lines at CHAOS 0/.25/.5/.75/1: 109% / 101% / 56% / 48% / 50% (stable Lorenz = discrete lines; chaotic Lorenz = broadband)
 P2	ENTROPY DENSITY = logistic rate (period-4 accent)	PASS	2.0 it/s -> accent 1.00 Hz (theory 1.00); 9.5 it/s -> accent 4.75 Hz (theory 4.76); 45.3 it/s -> accent 22.64 Hz (theory 22.63); 215.3 it/s -> accent 107.64 Hz (theory 107.63); 1024.0 it/s -> accent 512.00 Hz (theory 512.00) — r=3.52 is in the period-4 window; its low/high alternation puts the main accent line at rate/2
 P2	ENTROPY EVOLUTION: monotonic effect	PASS	drift of 2nd partial (Hz, std): 0.832 → 3.18 → 5.9 → 8.3 → 9.58 (Spearman ρ=+1.00)
-P2	ENTROPY COUPLING: monotonic effect	PASS	energy on f0 harmonic grid: 0.263 → 0.169 → 0.0557 → 0.0505 → 0.0508 (Spearman ρ=-0.90)
-P2	ENTROPY TURBULENCE: monotonic effect	PASS	spectral flatness: 3.82e-07 → 0.00277 → 0.00987 → 0.0183 → 0.0315 (Spearman ρ=+1.00)
+P2	ENTROPY COUPLING: monotonic effect	PASS	energy on f0 harmonic grid: 0.299 → 0.195 → 0.0319 → 0.0423 → 0.0777 (Spearman ρ=-0.60)
+P2	ENTROPY TURBULENCE: monotonic effect	PASS	spectral flatness: 9.89e-08 → 0.00281 → 0.00895 → 0.0194 → 0.0318 (Spearman ρ=+1.00)
 P2	MATTER coupling: monotonic effect	PASS	lowest mode (Hz) — mode repulsion: 110 → 110 → 109 → 108 → 105 (Spearman ρ=-1.00)
 P2	MATTER stretch: monotonic effect	PASS	fitted stretch exponent S: 0.97 → 0.985 → 1 → 1.02 → 1.03 (Spearman ρ=+1.00)
 P2	ORGANISM event.spectral: monotonic effect	PASS	spectral centroid (Hz): 552 → 911 → 1.43e+03 → 2.02e+03 → 2.49e+03 (Spearman ρ=+1.00)

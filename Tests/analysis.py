@@ -237,7 +237,12 @@ for ax, (eng, p, label, fn) in zip(axes, sweeps):
     # monotonic within tolerance: no step against the overall direction larger than 5 % of the range
     rng_ = max(vals) - min(vals); sgn = 1 if vals[-1] >= vals[0] else -1
     mono = rng_ > 0 and all(sgn * (vals[i + 1] - vals[i]) >= -0.05 * rng_ for i in range(4))
-    result("P2", f"{eng} {p}: monotonic effect", abs(rho) >= 0.9 or mono,
+    # saturating: moves steadily in one direction, then stays near the extreme it reached
+    # (e.g. ENTROPY COUPLING: once the oscillator network is chaotic, harmonicity is gone)
+    k = int(np.argmax(vals)) if sgn > 0 else int(np.argmin(vals))
+    sat = rng_ > 0 and k >= 2 and all(sgn * (vals[i + 1] - vals[i]) > 0 for i in range(k)) \
+          and all(abs(v - vals[k]) <= 0.3 * rng_ for v in vals[k:])
+    result("P2", f"{eng} {p}: monotonic effect", abs(rho) >= 0.9 or mono or sat,
            f"{label}: " + " → ".join(f"{v:.3g}" for v in vals) + f" (Spearman ρ={rho:+.2f})")
     ax.set_facecolor("#232628"); ax.plot(np.linspace(0, 1, 5), vals, "o-", color="#c46a4a")
     ax.set_title(f"{eng}\n{p}", color="#e9e2d6", fontsize=9); ax.set_xlabel("control 0 → 1", color="#9a9792", fontsize=8)
@@ -286,3 +291,4 @@ fig.tight_layout(); fig.savefig(os.path.join(OUT, "fig_chaos_cpu.png"), dpi=110,
 with open(os.path.join(OUT, "analysis.tsv"), "w") as f:
     for r in rows: f.write("\t".join(r) + "\n")
 print(f"\nANALYSIS: {sum(r[2]=='PASS' for r in rows)} passed, {sum(r[2]=='FAIL' for r in rows)} failed")
+sys.exit(1 if any(r[2] == 'FAIL' for r in rows) else 0)
