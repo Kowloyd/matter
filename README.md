@@ -142,6 +142,8 @@ the editor reopens on the page it was closed on and knobs show their value while
 Packages (zip per platform) and reports (logs, screenshots of every page, result tables) are
 attached to each run. A tag `v*` publishes the packages as a GitHub release. The plug-ins are
 ad-hoc signed on macOS; notarised distribution needs a Developer ID (not part of the CI).
+To build one platform only, put `[windows]`, `[macos]` or `[linux]` in the commit message, or pick
+the platform under Actions → build → Run workflow (tags always build all three).
 CPU-time limits in the tests are multiplied by `MATTER_CPU_TOLERANCE` (3 on CI machines).
 Logic Pro validation is manual: copy `MATTER.component` to `~/Library/Audio/Plug-Ins/Components`,
 then rescan in Logic's Plug-in Manager.
