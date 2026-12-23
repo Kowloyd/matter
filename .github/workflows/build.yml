@@ -127,21 +127,6 @@ jobs:
           for b in "${{ steps.paths.outputs.au }}" "${{ steps.paths.outputs.vst3 }}" "${{ steps.paths.outputs.app }}"; do codesign --force --deep --sign - "$b"; done
           lipo -info "${{ steps.paths.outputs.vst3 }}/Contents/MacOS/MATTER"
 
-      - name: Hosted VST3 test (Windows diagnostics)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $exe = Resolve-Path "${{ steps.paths.outputs.host }}"
-          Write-Host "running $exe"
-          $p = Start-Process -FilePath $exe -ArgumentList "`"${{ steps.paths.outputs.vst3 }}`"" -NoNewWindow -PassThru -Wait -RedirectStandardOutput host_stdout.txt -RedirectStandardError host_stderr.txt
-          $code = $p.ExitCode
-          Write-Host ("exit code {0} (0x{1:X8})" -f $code, $code)
-          Get-Content host_stdout.txt -Tail 15 | ForEach-Object { Write-Host "::notice title=host stdout::$_" }
-          Get-Content host_stderr.txt -Tail 10 | ForEach-Object { Write-Host "::error title=host stderr::$_" }
-          Write-Host ("::error title=host exit::exit code {0} (0x{1:X8})" -f $code, $code)
-          & dumpbin /dependents $exe 2>$null | Select-String "\.dll" | ForEach-Object { Write-Host "::notice title=dll::$_" }
-
       - name: Hosted VST3 test
         shell: bash
         run: |
