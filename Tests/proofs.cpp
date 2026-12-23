@@ -28,6 +28,11 @@ void operator delete(void* p) noexcept { std::free(p); }
 void operator delete[](void* p) noexcept { std::free(p); }
 void operator delete(void* p, size_t) noexcept { std::free(p); }
 void operator delete[](void* p, size_t) noexcept { std::free(p); }
+// the nothrow forms too (std::stable_sort's temporary buffer), so every new/delete pair matches
+void* operator new(size_t n, const std::nothrow_t&) noexcept { if (gCount) ++gAllocs; return std::malloc(n ? n : 1); }
+void* operator new[](size_t n, const std::nothrow_t&) noexcept { if (gCount) ++gAllocs; return std::malloc(n ? n : 1); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
 
 // ---------------------------------------------------------------- reporting
 static FILE* gTsv = nullptr;
@@ -86,7 +91,8 @@ static void writeWav(const std::string& path, const std::vector<float>& L, const
 }
 
 static double rms(const std::vector<float>& x, size_t a = 0, size_t b = 0) {
-    if (!b) b = x.size(); double s = 0; for (size_t i = a; i < b; ++i) s += (double) x[i] * x[i];
+    if (!b) b = x.size();
+    double s = 0; for (size_t i = a; i < b; ++i) s += (double) x[i] * x[i];
     return std::sqrt(s / std::max<size_t>(1, b - a));
 }
 static float peakAbs(const std::vector<float>& x) { float p = 0; for (float v : x) p = std::max(p, std::fabs(v)); return p; }
@@ -411,7 +417,9 @@ static void proof2_functional() {
             for (size_t i = 0; i < trace.size(); i += 8) std::fprintf(f, "%.2f\t%zu\t%.5f\n", ch, i, trace[i]);
             const double r = 2.8 + 1.2 * ch;
             detail += fmt("CHAOS %.2f (r=%.2f): %zu distinct values; ", ch, r, vals.size());
-            if (ch == 0.1f) ok &= vals.size() == 1; if (ch == 0.25f) ok &= vals.size() == 2; if (ch == 0.75f) ok &= vals.size() > 20;
+            if (ch == 0.1f) ok &= vals.size() == 1;
+            if (ch == 0.25f) ok &= vals.size() == 2;
+            if (ch == 0.75f) ok &= vals.size() > 20;
         }
         std::fclose(f);
         result("P2", "ENTROPY logistic map regimes inside engine", ok, detail);
@@ -713,6 +721,7 @@ static void proof2_density() {
 int main(int argc, char** argv) {
     if (argc > 1) outDir = std::string(argv[1]) + "/";
     gTsv = std::fopen((outDir + "results.tsv").c_str(), "w");
+    if (!gTsv) { std::fprintf(stderr, "cannot write results to %s (does the folder exist?)\n", outDir.c_str()); return 2; }
     std::fprintf(gTsv, "proof\ttest\tstatus\tdetail\n");
     proof1();
     proof2_math();

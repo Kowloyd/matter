@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
         S.push_back(s);
     }
     {   // 3. Wooden Rain — a held chord, ORGANISM rains strikes on it
-        Section s {"Wooden Rain", 13, {}, {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.2f}, {"fx_stereo_on", 1}, {"fx_stereo_width", 1.4f}, {"fx_filter_on", 1}, {"fx_filter_low", -6}, {"fx_filter_lowXover", 80}}};
+        Section s {"Wooden Rain", 13, {}, {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.2f}, {"fx_stereo_on", 1}, {"fx_stereo_width", 1.4f}, {"fx_filter_on", 1}, {"fx_filter_low", -6}, {"fx_filter_lowxover", 80}}};
         add(s.notes, chord(0.0, 12.0, {45, 52, 57, 60, 64}, 0.7f));
         S.push_back(s);
     }
@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
         S.push_back(s);
     }
     {   // 5. Strange Attractor Pad — chaotic oscillator network, slow chords
-        Section s {"Strange Attractor Pad", 14, {}, {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.32f}, {"fx_reverb_decay", 0.7f}, {"fx_filter_on", 1}, {"fx_filter_low", -9}, {"fx_filter_lowXover", 90}, {"fx_filter_high", -4}}};
+        Section s {"Strange Attractor Pad", 14, {}, {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.32f}, {"fx_reverb_decay", 0.7f}, {"fx_filter_on", 1}, {"fx_filter_low", -9}, {"fx_filter_lowxover", 90}, {"fx_filter_high", -4}}};
         add(s.notes, chord(0.0, 6.5, {45, 52, 60, 64}, 0.7f)); add(s.notes, chord(6.8, 6.5, {41, 48, 57, 60}, 0.7f));
         S.push_back(s);
     }
@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
     }
     {   // 7. Logistic Clockwork — tempo-synced generative rhythm
         Section s {"Logistic Clockwork", 12, {}, {{"fx_delay_on", 1}, {"fx_delay_sync", 1}, {"fx_delay_division", 3}, {"fx_delay_mix", 0.22f}, {"fx_delay_feedback", 0.35f}, {"fx_reverb_on", 1}, {"fx_reverb_mix", 0.15f},
-                                                {"organism_event_frequency", 0.3f}, {"organism_event_spectral", 0.35f}, {"fx_filter_on", 1}, {"fx_filter_low", -6}, {"fx_filter_lowXover", 80}, {"fx_filter_high", -6}, {"fx_filter_highXover", 6000}}, 108};
+                                                {"organism_event_frequency", 0.3f}, {"organism_event_spectral", 0.35f}, {"fx_filter_on", 1}, {"fx_filter_low", -6}, {"fx_filter_lowxover", 80}, {"fx_filter_high", -6}, {"fx_filter_highxover", 6000}}, 108};
         add(s.notes, chord(0.0, 11.5, {50, 57, 62}, 0.7f));
         S.push_back(s);
     }
@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
         S.push_back(s);
     }
     {   // 10. Turbulent Feedback — finale
-        Section s {"Turbulent Feedback", 12, {}, {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.3f}, {"fx_reverb_decay", 0.75f}, {"fx_filter_on", 1}, {"fx_filter_low", -9}, {"fx_filter_lowXover", 80}, {"fx_filter_high", -4}}};
+        Section s {"Turbulent Feedback", 12, {}, {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.3f}, {"fx_reverb_decay", 0.75f}, {"fx_filter_on", 1}, {"fx_filter_low", -9}, {"fx_filter_lowxover", 80}, {"fx_filter_high", -4}}};
         add(s.notes, chord(0.0, 9.0, {36, 43, 48}, 0.75f));
         S.push_back(s);
     }

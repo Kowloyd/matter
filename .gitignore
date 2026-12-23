@@ -13,3 +13,7 @@ Tests/out/recording_results.tsv
 Tests/out/*.wav
 .DS_Store
 *.user
+build_asan/
+matter_recording.json
+rec_json.txt
+demo.wav

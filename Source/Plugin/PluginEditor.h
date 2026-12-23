@@ -151,7 +151,7 @@ private:
 };
 class MomentaryParamButton : public juce::TextButton {  // RESET: true while pressed
 public:
-    MomentaryParamButton(juce::AudioProcessorValueTreeState& a, const juce::String& id, const juce::String& text);
+    MomentaryParamButton(juce::AudioProcessorValueTreeState& a, const juce::String& id, const juce::String& label);
     void buttonStateChanged() override;
 private:
     juce::RangedAudioParameter* param = nullptr; bool down = false;

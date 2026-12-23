@@ -54,7 +54,8 @@ static Render render(MatterSynth& s, std::vector<Ev> evs, double seconds, int bl
     return r;
 }
 static double rms(const std::vector<float>& x, size_t a = 0, size_t b = 0) {
-    if (!b) b = x.size(); double s = 0; for (size_t i = a; i < b; ++i) s += (double) x[i] * x[i]; return std::sqrt(s / std::max<size_t>(1, b - a));
+    if (!b) b = x.size();
+    double s = 0; for (size_t i = a; i < b; ++i) s += (double) x[i] * x[i]; return std::sqrt(s / std::max<size_t>(1, b - a));
 }
 static double diffRatio(const std::vector<float>& a, const std::vector<float>& b) {
     double n = 0, d = 0; for (size_t i = 0; i < a.size(); ++i) { n += std::pow(a[i] - b[i], 2); d += (double) a[i] * a[i] + (double) b[i] * b[i]; }
@@ -323,6 +324,7 @@ static void testMorph() {
 int main(int argc, char** argv) {
     std::string out = argc > 1 ? argv[1] : "out";
     gTsv = std::fopen((out + "/interaction_results.tsv").c_str(), "w");
+    if (!gTsv) { std::fprintf(stderr, "cannot write results to %s (does the folder exist?)\n", out.c_str()); return 2; }
     testShapes();
     testModRoutes();
     testEventRoutes();

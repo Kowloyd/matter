@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MATTER VERSION 0.2.0 LANGUAGES C CXX)
+project(MATTER VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,6 +17,7 @@ endif()
 
 juce_add_plugin(MATTER
     COMPANY_NAME "MATTER Instruments"
+    BUNDLE_ID com.matterinstruments.matter
     PLUGIN_MANUFACTURER_CODE Mttr
     PLUGIN_CODE Mtr1
     PRODUCT_NAME "MATTER"

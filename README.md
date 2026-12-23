@@ -5,6 +5,8 @@
 Three independent polyphonic engines (MATTER · ORGANISM · ENTROPY) on a
 framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Standalone).
 
+**Version 1.0.0** — see [CHANGELOG.md](CHANGELOG.md). User manual (Serbian): [docs/UPUTSTVO.md](docs/UPUTSTVO.md).
+
 ## Layout
 
 | Path | Contents |
@@ -20,7 +22,8 @@ framework-independent C++17 DSP core, wrapped as a JUCE plug-in (VST3, AU, Stand
 | `Source/Presets` | parameter registry (stable keys), presets + text file format, 28 factory presets, Random State / Mutation generator, history |
 | `Source/Plugin` | JUCE processor, editor, look-and-feel, visualizers, lock-free GUI state |
 | `Tests` | `proofs.cpp` (50 core tests), `analysis.py` (15 spectral tests), `interaction_tests.cpp` (35 Interaction Matrix / Morph tests), `math_behaviour_tests.cpp` (32 Global Mathematics / Behaviour tests), `recording_tests.cpp` (32 State Recording tests), `visualizer_tests.cpp` (15 visualizer-data tests), `preset_tests.cpp` (30 preset / random / mutation tests), `effects_tests.cpp` (23 effects tests) |
-| `Tools` | `HostTest` (loads the built VST3 like a DAW, 28 tests), `Snapshot` (renders the GUI to PNG) |
+| `Tools` | `HostTest` (loads the built VST3 like a DAW, 28 tests), `Snapshot` (renders the GUI to PNG), `RenderDemo` (offline audio demo of the factory presets) |
+| `docs` | `UPUTSTVO.md` — user manual |
 
 ## Build
 

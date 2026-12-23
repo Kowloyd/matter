@@ -53,7 +53,8 @@ static Render render(MatterSynth& s, std::vector<Ev> evs, double seconds, int bl
     return r;
 }
 static double rms(const std::vector<float>& x, size_t a = 0, size_t b = 0) {
-    if (!b) b = x.size(); double s = 0; for (size_t i = a; i < b; ++i) s += (double) x[i] * x[i]; return std::sqrt(s / std::max<size_t>(1, b - a));
+    if (!b) b = x.size();
+    double s = 0; for (size_t i = a; i < b; ++i) s += (double) x[i] * x[i]; return std::sqrt(s / std::max<size_t>(1, b - a));
 }
 static double diffRatio(const std::vector<float>& a, const std::vector<float>& b) {
     double n = 0, d = 0; for (size_t i = 0; i < a.size(); ++i) { n += std::pow(a[i] - b[i], 2); d += (double) a[i] * a[i] + (double) b[i] * b[i]; }
@@ -146,7 +147,9 @@ static void testGlobalMath() {
             GlobalMathematics h; h.prepare(FR); h.algorithm = GM_LOGISTIC; h.iteration = 1.0f; h.complexity = c; h.evolution = 0; h.reset();
             std::set<long> vals; for (int f = 0; f < 30000; ++f) { h.step(); if (f > 20000) vals.insert(std::lround(h.out[0] * 1e5)); }
             d += fmt("r=%.2f: %zu values; ", 2.9 + 1.1 * c, vals.size());
-            if (c == 0.0f) reg &= vals.size() == 1; if (c == 0.3f) reg &= vals.size() == 2; if (c == 1.0f) reg &= vals.size() > 50;
+            if (c == 0.0f) reg &= vals.size() == 1;
+            if (c == 0.3f) reg &= vals.size() == 2;
+            if (c == 1.0f) reg &= vals.size() > 50;
         }
         result("LOGISTIC MAP: exact 3-voice canon + regimes", canon && reg, fmt("%zu iterations checked: ch1 = ch0[n-1], ch2 = ch0[n-2] exactly; ", c0.size()) + d);
     }
@@ -376,6 +379,7 @@ static void testSystem() {
 int main(int argc, char** argv) {
     std::string out = argc > 1 ? argv[1] : "out";
     gTsv = std::fopen((out + "/math_behaviour_results.tsv").c_str(), "w");
+    if (!gTsv) { std::fprintf(stderr, "cannot write results to %s (does the folder exist?)\n", out.c_str()); return 2; }
     testGlobalMath();
     testBehaviour();
     testSystem();

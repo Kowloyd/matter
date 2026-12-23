@@ -388,7 +388,7 @@ private:
                 int i0 = (int) rpos; const float fr = rpos - (float) i0;
                 if (i0 >= lineLen) i0 -= lineLen;                 // -epsilon + length can round up to length
                 v = L_[(size_t) i0] + fr * (L_[(size_t) ((i0 + 1) % lineLen)] - L_[(size_t) i0]);
-            } else { int rp = lw[i] - (int) lineDelay[i]; if (rp < 0) rp += lineLen; v = L_[(size_t) rp]; }
+            } else { int ri = lw[i] - (int) lineDelay[i]; if (ri < 0) ri += lineLen; v = L_[(size_t) ri]; }
             o[i] = (p.reverbDamp < 0.01f ? v : rvDamp[i].lp(v)) * lineGain[i];
             sum += o[i];
         }

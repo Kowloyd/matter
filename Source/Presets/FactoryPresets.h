@@ -143,6 +143,30 @@ inline std::vector<Preset> factoryPresets() {
                     const float cur = p.values.count(k) ? p.values[k] : 1.0f;
                     p.values[k] = std::min(1.5f, cur * std::pow(10.0f, trimDb / 20.0f));
                 }
+    // master effects per global preset (the space each sound was voiced in); appended after the
+    // gain trims, so a preset still recalls every effect parameter (unlisted ones are defaults)
+    using FX = std::vector<std::pair<const char*, float>>;          // owns its values (an initializer_list here would dangle)
+    static const std::pair<const char*, FX> kFx[] = {
+        {"Bronze Bells",          {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.28f}, {"fx_reverb_decay", 0.6f}, {"fx_reverb_size", 0.8f}}},
+        {"Glass Harmonica",       {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.3f}, {"fx_reverb_decay", 0.65f}}},
+        {"Wooden Rain",           {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.2f}, {"fx_stereo_on", 1}, {"fx_stereo_width", 1.4f}, {"fx_filter_on", 1}, {"fx_filter_low", -6}, {"fx_filter_lowxover", 80}}},
+        {"Membrane Chorus",       {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.22f}, {"fx_stereo_on", 1}, {"fx_stereo_width", 1.25f}}},
+        {"Strange Attractor Pad", {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.32f}, {"fx_reverb_decay", 0.7f}, {"fx_filter_on", 1}, {"fx_filter_low", -9}, {"fx_filter_lowxover", 90}, {"fx_filter_high", -4}}},
+        {"Logistic Clockwork",    {{"fx_delay_on", 1}, {"fx_delay_sync", 1}, {"fx_delay_division", 3}, {"fx_delay_mix", 0.22f}, {"fx_delay_feedback", 0.35f}, {"fx_reverb_on", 1}, {"fx_reverb_mix", 0.15f},
+                                   {"fx_filter_on", 1}, {"fx_filter_low", -6}, {"fx_filter_lowxover", 80}, {"fx_filter_high", -6}, {"fx_filter_highxover", 6000}}},
+        {"Cellular Gamelan",      {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.22f}, {"fx_delay_on", 1}, {"fx_delay_sync", 1}, {"fx_delay_division", 4}, {"fx_delay_mix", 0.2f}, {"fx_delay_pingpong", 1}}},
+        {"Chaotic Bowed Steel",   {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.25f}, {"fx_sat_on", 1}, {"fx_sat_drive", 5}}},
+        {"Reaction Field",        {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.25f}, {"fx_stereo_on", 1}, {"fx_stereo_width", 1.3f}}},
+        {"Fractal Percussion",    {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.14f}, {"fx_reverb_size", 0.45f}}},
+        {"Turbulent Feedback",    {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.2f}, {"fx_filter_on", 1}, {"fx_filter_low", -6}, {"fx_filter_lowxover", 90}}},
+        {"Crystal Lattice",       {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.3f}, {"fx_grain_on", 1}, {"fx_grain_mix", 0.18f}, {"fx_grain_pitch", 12}}},
+        {"Dissolving Choir",      {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.35f}, {"fx_reverb_decay", 0.75f}, {"fx_reverb_size", 0.9f}}},
+        {"Burst Machine",         {{"fx_delay_on", 1}, {"fx_delay_sync", 1}, {"fx_delay_division", 3}, {"fx_delay_mix", 0.18f}, {"fx_reverb_on", 1}, {"fx_reverb_mix", 0.12f}}},
+        {"Three-Body Problem",    {{"fx_reverb_on", 1}, {"fx_reverb_mix", 0.22f}, {"fx_stereo_on", 1}, {"fx_stereo_width", 1.3f}}},
+    };
+    for (auto& p : v)
+        for (const auto& [n, kv] : kFx)
+            if (p.name == n) for (const auto& [k, x] : kv) p.values[k] = x;
     // ------------------------------------------------------------------ MATTER
     v.push_back(make("Tubular Bell", "Resonant", PK_MATTER, {{"matter_material_a", 0}, {"matter_material_b", 0}, {"matter_damping", 0.2f}, {"matter_release", 0.85f}, {"matter_position", 0.1f}, {"matter_impact_hardness", 0.8f}}, "Long metal ring."));
     v.push_back(make("Bowed Glass", "Resonant", PK_MATTER, {{"matter_material_a", 1}, {"matter_material_b", 1}, {"matter_excitation", 1}, {"matter_friction_pressure", 0.5f}, {"matter_friction_speed", 0.3f}, {"matter_damping", 0.3f}}, "Friction on glass."));

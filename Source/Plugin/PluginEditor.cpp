@@ -491,7 +491,7 @@ void TraceScopes::paint(juce::Graphics& g) {
     drawGlass(g, r);
 }
 
-MomentaryParamButton::MomentaryParamButton(juce::AudioProcessorValueTreeState& a, const juce::String& id, const juce::String& text) : juce::TextButton(text) {
+MomentaryParamButton::MomentaryParamButton(juce::AudioProcessorValueTreeState& a, const juce::String& id, const juce::String& label) : juce::TextButton(label) {
     param = a.getParameter(id);
 }
 void MomentaryParamButton::buttonStateChanged() {
@@ -1361,7 +1361,7 @@ void RowList::paint(juce::Graphics& g) {
 }
 
 PresetStrip::PresetStrip(MatterAudioProcessor& p) : pm(p.presetManager()) {
-    for (auto* b : {&prev, &next, &a, &b, &rnd, &mut, &undo, &redo}) addAndMakeVisible(b);
+    for (auto* btn : {&prev, &next, &a, &b, &rnd, &mut, &undo, &redo}) addAndMakeVisible(btn);
     prev.onClick = [this] { pm.step(-1); };
     next.onClick = [this] { pm.step(1); };
     a.onClick = [this] { pm.selectSlot(0); };

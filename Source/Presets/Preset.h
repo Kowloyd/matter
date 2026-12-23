@@ -80,10 +80,10 @@ inline bool deserialise(const std::string& text, Preset& p, std::string* error =
         else if (const char* v6 = kv("seeds")) { std::istringstream s(v6); p.hasSeeds = (bool) (s >> p.seeds[0] >> p.seeds[1] >> p.seeds[2]); }
         else if (const char* v7 = kv("cells")) { p.cells = v7; if (p.cells.size() != 256) p.cells.clear(); }
         else if (const char* v8 = kv("random")) { std::istringstream s(v8); s >> p.randomSeed; std::getline(s, p.randomScope); if (!p.randomScope.empty() && p.randomScope[0] == ' ') p.randomScope.erase(0, 1); }
-        else if (line.rfind("p ", 0) == 0) { std::istringstream s(line.substr(2)); std::string k; float v; if (s >> k >> v && std::isfinite(v)) p.values[k] = v; }
+        else if (line.rfind("p ", 0) == 0) { std::istringstream s(line.substr(2)); std::string k; float x; if (s >> k >> x && std::isfinite(x)) p.values[k] = x; }
         else if (line.rfind("scene ", 0) == 0) {
-            std::istringstream s(line.substr(6)); int idx; std::string k; float v;
-            if (s >> idx >> k >> v && idx >= 0 && idx < GlobalMorph::kScenes && std::isfinite(v)) { p.scenes[(size_t) idx][k] = v; p.sceneValid[idx] = true; }
+            std::istringstream s(line.substr(6)); int idx; std::string k; float x;
+            if (s >> idx >> k >> x && idx >= 0 && idx < GlobalMorph::kScenes && std::isfinite(x)) { p.scenes[(size_t) idx][k] = x; p.sceneValid[idx] = true; }
         }
     }
     return true;

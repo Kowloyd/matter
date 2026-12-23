@@ -84,7 +84,7 @@ public:
         rng.reseed(seed);
         global.setState(0.1, 0.0, 0.0);
         std::fill(delayMem.begin(), delayMem.end(), 0.0f);
-        for (int i = 0; i < kMaxVoices; ++i) { voices[i] = Voice {}; voices[i].dc.setup(sr); }
+        for (int i = 0; i < kMaxVoices; ++i) { voices[i] = Voice {}; }
         subPos = 0;
         for (auto& s : alloc.slots) s = VoiceSlot {};
         alloc.clock = 0; expr.clearPerformance();
@@ -174,7 +174,7 @@ private:
         float f0 = 220, vel = 0, env = 0, polyPressure = 0, logiPhase = 0, logiVal = 0.5f, logiSmooth = 0.5f;
         float julia = 0, pan = 0.5f, w1s = 0.5f, w2s = 0.5f;
         int channel = 0; bool released = false, shed = false, prepared = false;
-        DCBlocker dc;
+        HighPass2 dc;                 // sub-sonic / rumble guard, cutoff follows the note
         Rng rng {1};
         Ctl ctl;
     };
@@ -210,6 +210,7 @@ private:
         const float TU = clampf(turbulence + 0.3f * press, 0, 1);
         const float FD = clampf(fractalDepth + 0.5f * timbre + io.mod[1], 0, 1);
         const float f = v.f0 * bend;
+        v.dc.set(clampf(0.45f * f, 20.0f, 80.0f), sr);
 
         // ---- control-rate: logistic parameter, random walks, Julia modulator ----
         v.lor.rho = 14.0 + 32.0 * CH;            // < 24.74 stable fixed point, above: chaotic

@@ -126,6 +126,20 @@ struct DCBlocker {
     void reset() { x1 = y1 = 0; }
 };
 
+// 2-pole high-pass (TPT state-variable, Butterworth Q).  Removes rumble below a cutoff that
+// voices set relative to their own pitch, so sub-harmonics (f0/2 from period doubling) survive.
+struct HighPass2 {
+    float g = 0.0f, k = 1.41421356f, a1 = 1.0f, s1 = 0, s2 = 0;
+    void set(float fc, float sr) { g = std::tan(kPi * std::min(fc, 0.45f * sr) / sr); a1 = 1.0f / (1.0f + g * (g + k)); }
+    float process(float x) {
+        const float hp = (x - (g + k) * s1 - s2) * a1;
+        const float bp = g * hp + s1; s1 = g * hp + bp;
+        const float lp = g * bp + s2; s2 = g * bp + lp;
+        return hp;
+    }
+    void reset() { s1 = s2 = 0; }
+};
+
 // ---------------------------------------------------------------------------
 // Voice allocator used by every engine (each engine owns its own instance).
 // Policy: free voice -> oldest released voice -> quietest/oldest held voice.
